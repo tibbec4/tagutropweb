@@ -1,0 +1,231 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Railway board subtle screen scanline texture */
+.railway-board-bg {
+  background-color: #030712;
+  background-image: 
+    radial-gradient(ellipse at 50% 0%, rgba(30, 58, 138, 0.15) 0%, rgba(3, 7, 18, 0.95) 75%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 3px;
+}
+
+/* Authentic LED/dot matrix glow effects */
+.amber-glow {
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.45), 0 0 20px rgba(245, 158, 11, 0.2);
+}
+
+.emerald-glow {
+  text-shadow: 0 0 8px rgba(16, 185, 129, 0.4);
+}
+
+.crimson-glow {
+  text-shadow: 0 0 8px rgba(239, 68, 68, 0.45);
+}
+
+/* Track change pulse highlight */
+@keyframes trackChangeGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5);
+    background-color: rgba(245, 158, 11, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 16px 2px rgba(245, 158, 11, 0.7);
+    background-color: rgba(245, 158, 11, 0.35);
+  }
+}
+
+.track-change-alert {
+  animation: trackChangeGlow 2s ease-in-out infinite;
+}
+
+/* Subtle shimmer loading animation for train board */
+@keyframes boardShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.board-shimmer-overlay {
+  position: relative;
+  overflow: hidden;
+}
+
+.board-shimmer-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(15, 23, 42, 0.03) 38%,
+    rgba(217, 119, 6, 0.08) 50%,
+    rgba(15, 23, 42, 0.03) 62%,
+    transparent 100%
+  );
+  animation: boardShimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.dark .board-shimmer-overlay::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.035) 38%,
+    rgba(251, 191, 36, 0.065) 50%,
+    rgba(255, 255, 255, 0.035) 62%,
+    transparent 100%
+  );
+}
+
+.board-shimmer-bar {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(217, 119, 6, 0.16);
+}
+
+.dark .board-shimmer-bar {
+  background-color: rgba(251, 191, 36, 0.14);
+}
+
+.board-shimmer-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(217, 119, 6, 0.85) 50%,
+    transparent 100%
+  );
+  animation: boardShimmer 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.dark .board-shimmer-bar::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(251, 191, 36, 0.75) 50%,
+    transparent 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-shimmer-overlay::after {
+    animation: none;
+    background: rgba(15, 23, 42, 0.025);
+  }
+  .dark .board-shimmer-overlay::after {
+    animation: none;
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .board-shimmer-bar::after {
+    animation: none;
+    background: rgba(217, 119, 6, 0.55);
+  }
+  .dark .board-shimmer-bar::after {
+    animation: none;
+    background: rgba(251, 191, 36, 0.45);
+  }
+}
+
+/* Light and Dark theme styling for Leaflet route map inside TrainRouteDialog */
+.train-route-map .leaflet-container {
+  background-color: #f1f5f9;
+  font-family: inherit;
+}
+
+.dark .train-route-map .leaflet-container {
+  background-color: #0f172a;
+}
+
+.train-route-map .leaflet-control-zoom a {
+  background-color: #ffffff;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+
+.train-route-map .leaflet-control-zoom a:hover {
+  background-color: #f8fafc;
+  color: #b45309;
+}
+
+.dark .train-route-map .leaflet-control-zoom a {
+  background-color: #0f172a;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+
+.dark .train-route-map .leaflet-control-zoom a:hover {
+  background-color: #1e293b;
+  color: #fbbf24;
+}
+
+.train-route-map .leaflet-control-attribution {
+  background-color: rgba(255, 255, 255, 0.86);
+  color: #475569;
+  font-size: 10px;
+}
+
+.train-route-map .leaflet-control-attribution a {
+  color: #334155;
+}
+
+.dark .train-route-map .leaflet-control-attribution {
+  background-color: rgba(2, 6, 23, 0.78);
+  color: #94a3b8;
+}
+
+.dark .train-route-map .leaflet-control-attribution a {
+  color: #cbd5e1;
+}
+
+.train-route-map .leaflet-popup-content-wrapper,
+.train-route-map .leaflet-popup-tip {
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.16);
+}
+
+.dark .train-route-map .leaflet-popup-content-wrapper,
+.dark .train-route-map .leaflet-popup-tip {
+  background-color: #020617;
+  color: #f1f5f9;
+  border: 1px solid #334155;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6);
+}
+
+.train-route-map .leaflet-popup-close-button {
+  color: #64748b;
+}
+
+.train-route-map .leaflet-popup-close-button:hover {
+  color: #0f172a;
+}
+
+.dark .train-route-map .leaflet-popup-close-button {
+  color: #94a3b8;
+}
+
+.dark .train-route-map .leaflet-popup-close-button:hover {
+  color: #ffffff;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Trafikverket Tågtavla",
+  "description": "Realtidsinformation för tågavgångar och ankomster i Sverige via Trafikverket API med tydliga spårändringar och förseningar samt automatisk val av närmaste station.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

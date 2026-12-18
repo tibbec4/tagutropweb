@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="sv" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Talande tågtavla</title>
+    <meta name="description" content="Realtidsinformation för tågavgångar och ankomster i Sverige via Trafikverket API med tydliga spårändringar och förseningar samt automatisk val av närmaste station." />
+    <meta property="og:title" content="Talande tågtavla" />
+    <meta property="og:description" content="Realtidsinformation för tågavgångar och ankomster i Sverige via Trafikverket API med tydliga spårändringar och förseningar samt automatisk val av närmaste station." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+      // Apply saved theme immediately (default dark) to prevent flash of wrong theme
+      try {
+        var savedTheme = localStorage.getItem('tv_theme');
+        if (savedTheme === 'light') {
+          document.documentElement.classList.remove('dark');
+        } else {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+      // Ignore Vite HMR WebSocket connection failures in AI Studio preview iframe
+      window.addEventListener('error', function (event) {
+        if (
+          event?.message?.includes('WebSocket') ||
+          event?.message?.includes('createWebSocketModuleRunnerTransport') ||
+          (typeof event?.filename === 'string' && event.filename.includes('@vite/client'))
+        ) {
+          event.stopImmediatePropagation();
+          event.preventDefault();
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (event) {
+        var msg = String(event?.reason?.message || event?.reason || '');
+        var stack = String(event?.reason?.stack || '');
+        if (
+          msg.includes('WebSocket') ||
+          msg.includes('createWebSocketModuleRunnerTransport') ||
+          stack.includes('@vite/client')
+        ) {
+          event.stopImmediatePropagation();
+          event.preventDefault();
+        }
+      }, true);
+    </script>
+  </head>
+  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-amber-500/30 selection:text-slate-950 dark:selection:text-amber-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,286 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { TrainStop } from '../types/railway';
+import { Map as MapIcon } from 'lucide-react';
+
+interface TrainRouteMapProps {
+  stops: TrainStop[];
+  currentStationSignature: string;
+  trainIdent: string;
+  isDarkMode?: boolean;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatShortTime(isoString?: string): string {
+  if (!isoString) return '–';
+  try {
+    return new Date(isoString).toLocaleTimeString('sv-SE', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '–';
+  }
+}
+
+export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
+  stops,
+  currentStationSignature,
+  trainIdent,
+  isDarkMode = true,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+
+  const mappableStops = useMemo(
+    () =>
+      stops.filter(
+        (s): s is TrainStop & { latitude: number; longitude: number } =>
+          typeof s.latitude === 'number' &&
+          typeof s.longitude === 'number' &&
+          Number.isFinite(s.latitude) &&
+          Number.isFinite(s.longitude)
+      ),
+    [stops]
+  );
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mappableStops.length === 0) return;
+
+    // Clean up any previous map instance
+    if (mapRef.current) {
+      mapRef.current.remove();
+      mapRef.current = null;
+    }
+
+    const map = L.map(el, {
+      zoomControl: false,
+      scrollWheelZoom: false,
+      attributionControl: true,
+    });
+    L.control.zoom({
+      zoomInTitle: 'Zooma in',
+      zoomOutTitle: 'Zooma ut',
+    }).addTo(map);
+    map.getContainer().setAttribute(
+      'aria-label',
+      `Interaktiv karta över färdväg för ${trainIdent}`
+    );
+    mapRef.current = map;
+
+    const latLngs: L.LatLngTuple[] = mappableStops.map((s) => [s.latitude, s.longitude]);
+
+    // Initialize map view/bounds BEFORE adding vector layers so SVG renderer attaches cleanly
+    if (latLngs.length === 1) {
+      map.setView(latLngs[0], 11);
+    } else {
+      const bounds = L.latLngBounds(latLngs);
+      if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+        map.setView(latLngs[0], 11);
+      } else {
+        map.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+      }
+    }
+
+    // Switch CartoDB basemap tiles based on active theme
+    const tileUrl = isDarkMode
+      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+
+    L.tileLayer(tileUrl, {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: 18,
+    }).addTo(map);
+
+    const routeColor = isDarkMode ? '#fbbf24' : '#d97706';
+
+    // Soft glow under the route line + crisp amber route path
+    if (latLngs.length >= 2) {
+      L.polyline(latLngs, {
+        color: routeColor,
+        weight: 7,
+        opacity: isDarkMode ? 0.18 : 0.22,
+        lineJoin: 'round',
+        lineCap: 'round',
+      }).addTo(map);
+
+      L.polyline(latLngs, {
+        color: routeColor,
+        weight: 3,
+        opacity: 0.92,
+        lineJoin: 'round',
+        lineCap: 'round',
+      }).addTo(map);
+    }
+
+    // Draw intermediate stops first, then endpoints, then current station so important pins naturally stack on top
+    const orderedStops = [...mappableStops].sort((a, b) => {
+      const priority = (s: TrainStop) => {
+        if (s.signature.toLowerCase() === currentStationSignature.toLowerCase()) return 2;
+        if (s.isOrigin || s.isDestination) return 1;
+        return 0;
+      };
+      return priority(a) - priority(b);
+    });
+
+    orderedStops.forEach((stop) => {
+      const isCurrent =
+        stop.signature.toLowerCase() === currentStationSignature.toLowerCase();
+      const isEndpoint = stop.isOrigin || stop.isDestination;
+
+      const markerOptions: L.CircleMarkerOptions = stop.canceled
+        ? {
+            radius: 6,
+            fillColor: isDarkMode ? '#f43f5e' : '#e11d48',
+            color: isDarkMode ? '#fecdd3' : '#ffffff',
+            weight: 2,
+            fillOpacity: 0.95,
+          }
+        : isCurrent
+        ? {
+            radius: 8,
+            fillColor: isDarkMode ? '#fbbf24' : '#d97706',
+            color: '#ffffff',
+            weight: 2.5,
+            fillOpacity: 1,
+          }
+        : isEndpoint
+        ? {
+            radius: 6.5,
+            fillColor: isDarkMode ? '#f8fafc' : '#ffffff',
+            color: isDarkMode ? '#fbbf24' : '#d97706',
+            weight: 2.5,
+            fillOpacity: 1,
+          }
+        : {
+            radius: 4.5,
+            fillColor: isDarkMode ? '#94a3b8' : '#64748b',
+            color: isDarkMode ? '#0f172a' : '#ffffff',
+            weight: 1.5,
+            fillOpacity: 0.95,
+          };
+
+      const marker = L.circleMarker([stop.latitude, stop.longitude], markerOptions).addTo(map);
+
+      const arrText = formatShortTime(stop.estimatedArrival || stop.arrivalTime);
+      const depText = formatShortTime(stop.estimatedDeparture || stop.departureTime);
+      const timeLines: string[] = [];
+      if (arrText !== '–') timeLines.push(`Ank ${escapeHtml(arrText)}`);
+      if (depText !== '–') timeLines.push(`Avg ${escapeHtml(depText)}`);
+      const trackPart = stop.track && stop.track !== '-' ? ` · Spår ${escapeHtml(stop.track)}` : '';
+      const canceledPart = stop.canceled ? ' · Inställd' : '';
+      const currentPart = isCurrent ? ' (Vald station)' : '';
+
+      const titleColor = isCurrent
+        ? isDarkMode
+          ? '#fbbf24'
+          : '#b45309'
+        : isDarkMode
+        ? '#ffffff'
+        : '#0f172a';
+      const subtitleColor = isDarkMode ? '#cbd5e1' : '#475569';
+
+      const popupHtml = `
+        <div style="font-size:12px;line-height:1.45;min-width:120px;">
+          <div style="font-weight:700;color:${titleColor};">
+            ${escapeHtml(stop.name)}${escapeHtml(currentPart)}
+          </div>
+          <div style="color:${subtitleColor};margin-top:2px;">
+            ${timeLines.join(' · ') || 'Passage'}${trackPart}${canceledPart}
+          </div>
+        </div>
+      `;
+
+      const markerLabel = `${stop.name}${currentPart}${timeLines.length ? `, ${timeLines.join(', ')}` : ''}${trackPart}${canceledPart}`;
+      marker.on('add', () => {
+        const pathEl = marker.getElement();
+        if (pathEl) {
+          pathEl.setAttribute('aria-label', markerLabel);
+          pathEl.setAttribute('role', 'button');
+          pathEl.setAttribute('tabindex', '0');
+          pathEl.addEventListener('keydown', (e: Event) => {
+            const keyEvent = e as KeyboardEvent;
+            if (keyEvent.key === 'Enter' || keyEvent.key === ' ') {
+              keyEvent.preventDefault();
+              marker.openPopup();
+            }
+          });
+        }
+      });
+
+      marker.bindPopup(popupHtml);
+      marker.bindTooltip(stop.name, {
+        direction: 'top',
+        offset: [0, -6],
+      });
+    });
+
+    // Ensure proper tile sizing inside modal container
+    const resizeTimer = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 80);
+
+    return () => {
+      window.clearTimeout(resizeTimer);
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [mappableStops, currentStationSignature, isDarkMode, trainIdent]);
+
+  if (mappableStops.length === 0) {
+    return null;
+  }
+
+  const routeSummary =
+    mappableStops.length >= 2
+      ? `Karta över ${trainIdent} från ${mappableStops[0].name} till ${mappableStops[mappableStops.length - 1].name} via ${mappableStops.length} stationer.`
+      : `Karta för ${trainIdent} vid ${mappableStops[0].name}.`;
+
+  return (
+    <section
+      aria-label={`Karta över färdväg för ${trainIdent}`}
+      className="train-route-map rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 overflow-hidden"
+    >
+      <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800/80 bg-slate-100/90 dark:bg-slate-900/80 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <MapIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+            Färdväg på karta
+          </h3>
+        </div>
+        <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400" aria-hidden="true">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-600 dark:bg-amber-400 border border-white inline-block" />
+            Vald station
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-white dark:bg-slate-100 border border-amber-600 dark:border-amber-400 inline-block" />
+            Start/Mål
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-slate-500 dark:bg-slate-400 inline-block" />
+            Uppehåll
+          </span>
+        </div>
+      </div>
+
+      <p className="sr-only">{routeSummary}</p>
+
+      <div
+        ref={containerRef}
+        className="w-full h-56 sm:h-64 bg-slate-100 dark:bg-slate-900"
+      />
+    </section>
+  );
+};
