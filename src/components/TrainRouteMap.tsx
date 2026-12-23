@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { TrainStop } from '../types/railway';
+import { TrainPositionInfo } from '../utils/trainPosition';
 import { Map as MapIcon } from 'lucide-react';
 
 interface TrainRouteMapProps {
@@ -9,6 +10,7 @@ interface TrainRouteMapProps {
   currentStationSignature: string;
   trainIdent: string;
   isDarkMode?: boolean;
+  trainPosition?: TrainPositionInfo;
 }
 
 function escapeHtml(text: string): string {
@@ -37,9 +39,11 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
   currentStationSignature,
   trainIdent,
   isDarkMode = true,
+  trainPosition,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const trainLayerRef = useRef<L.LayerGroup | null>(null);
 
   const mappableStops = useMemo(
     () =>
@@ -226,6 +230,9 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
       });
     });
 
+    const trainLayer = L.layerGroup().addTo(map);
+    trainLayerRef.current = trainLayer;
+
     // Ensure proper tile sizing inside modal container
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
@@ -233,10 +240,82 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
 
     return () => {
       window.clearTimeout(resizeTimer);
+      trainLayerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
   }, [mappableStops, currentStationSignature, isDarkMode, trainIdent]);
+
+  // Lightweight update for the live train marker so countdown ticks never reset zoom/pan
+  useEffect(() => {
+    const layer = trainLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (
+      !trainPosition ||
+      trainPosition.state !== 'in_transit' ||
+      !trainPosition.interpolatedCoords
+    ) {
+      return;
+    }
+
+    const { latitude, longitude } = trainPosition.interpolatedCoords;
+
+    // Outer halo ring
+    L.circleMarker([latitude, longitude], {
+      radius: 13,
+      fillColor: isDarkMode ? '#34d399' : '#059669',
+      color: 'transparent',
+      weight: 0,
+      fillOpacity: 0.25,
+      interactive: false,
+    }).addTo(layer);
+
+    // Crisp live train marker
+    const liveMarker = L.circleMarker([latitude, longitude], {
+      radius: 7.5,
+      fillColor: isDarkMode ? '#34d399' : '#059669',
+      color: '#ffffff',
+      weight: 2.5,
+      fillOpacity: 1,
+    }).addTo(layer);
+
+    const titleColor = isDarkMode ? '#34d399' : '#047857';
+    const subtitleColor = isDarkMode ? '#cbd5e1' : '#475569';
+    const popupHtml = `
+      <div style="font-size:12px;line-height:1.45;min-width:140px;">
+        <div style="font-weight:700;color:${titleColor};">
+          ${escapeHtml(trainPosition.headline)}
+        </div>
+        <div style="color:${subtitleColor};margin-top:2px;">
+          ${escapeHtml(trainPosition.detail)}
+        </div>
+      </div>
+    `;
+
+    liveMarker.on('add', () => {
+      const pathEl = liveMarker.getElement();
+      if (pathEl) {
+        pathEl.setAttribute('aria-label', trainPosition.voiceOverSummary);
+        pathEl.setAttribute('role', 'button');
+        pathEl.setAttribute('tabindex', '0');
+        pathEl.addEventListener('keydown', (e: Event) => {
+          const keyEvent = e as KeyboardEvent;
+          if (keyEvent.key === 'Enter' || keyEvent.key === ' ') {
+            keyEvent.preventDefault();
+            liveMarker.openPopup();
+          }
+        });
+      }
+    });
+
+    liveMarker.bindPopup(popupHtml);
+    liveMarker.bindTooltip(trainPosition.headline, {
+      direction: 'top',
+      offset: [0, -8],
+    });
+  }, [trainPosition, isDarkMode, mappableStops]);
 
   if (mappableStops.length === 0) {
     return null;
@@ -259,7 +338,13 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
             Färdväg på karta
           </h3>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400" aria-hidden="true">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400" aria-hidden="true">
+          {trainPosition?.state === 'in_transit' && trainPosition.interpolatedCoords && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 dark:bg-emerald-400 border border-white inline-block" />
+              Tågets position
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-600 dark:bg-amber-400 border border-white inline-block" />
             Vald station

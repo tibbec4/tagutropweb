@@ -1,8 +1,18 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { TrainAnnouncement, TrainStop, TrainRouteResponse } from '../types/railway';
-import { X, Train, AlertCircle, Loader2, MapPin } from 'lucide-react';
+import {
+  X,
+  Train,
+  TrainFront,
+  AlertCircle,
+  Loader2,
+  MapPin,
+  Clock,
+  CheckCircle2,
+} from 'lucide-react';
 import { handleDialogTabTrap } from '../utils/focusTrap';
 import { TrainRouteMap } from './TrainRouteMap';
+import { computeTrainPosition } from '../utils/trainPosition';
 
 interface TrainRouteDialogProps {
   train: TrainAnnouncement | null;
@@ -20,6 +30,8 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
   const [stops, setStops] = useState<TrainStop[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const serverOffsetMsRef = useRef<number>(0);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -58,17 +70,16 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [train, onClose]);
 
-  // Fetch route stops when train changes
+  // Fetch route stops when train changes and silently refresh every 30s while open
   useEffect(() => {
     if (!train) {
       setStops([]);
       setError(null);
+      serverOffsetMsRef.current = 0;
       return;
     }
 
     let cancelled = false;
-    setIsLoading(true);
-    setError(null);
 
     const params = new URLSearchParams({
       trainNumber: train.trainNumber,
@@ -86,34 +97,170 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
       params.set('advertisedTime', train.advertisedTime);
     }
 
-    fetch(`/api/train/route?${params.toString()}`)
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data: TrainRouteResponse = await res.json();
-        if (!cancelled) {
-          setStops(data.stops || []);
-          setIsLoading(false);
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to fetch train route:', err);
-        if (!cancelled) {
-          setError('Kunde inte hämta tågets stationer just nu.');
-          setIsLoading(false);
-        }
-      });
+    const loadRoute = (isInitial: boolean) => {
+      if (isInitial) {
+        setIsLoading(true);
+        setError(null);
+      }
+
+      fetch(`/api/train/route?${params.toString()}`)
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const data: TrainRouteResponse = await res.json();
+          if (!cancelled) {
+            if (data.serverTime) {
+              const parsedServerMs = Date.parse(data.serverTime);
+              if (Number.isFinite(parsedServerMs)) {
+                serverOffsetMsRef.current = parsedServerMs - Date.now();
+              }
+            }
+            setStops(data.stops || []);
+            setNowMs(Date.now() + serverOffsetMsRef.current);
+            if (isInitial) {
+              setIsLoading(false);
+            }
+          }
+        })
+        .catch((err) => {
+          console.error('Failed to fetch train route:', err);
+          if (!cancelled && isInitial) {
+            setError('Kunde inte hämta tågets stationer just nu.');
+            setIsLoading(false);
+          }
+        });
+    };
+
+    loadRoute(true);
+    const refreshTimer = window.setInterval(() => loadRoute(false), 30000);
+    const clockTimer = window.setInterval(() => {
+      setNowMs(Date.now() + serverOffsetMsRef.current);
+    }, 15000);
 
     return () => {
       cancelled = true;
+      window.clearInterval(refreshTimer);
+      window.clearInterval(clockTimer);
     };
   }, [train, currentStationSignature]);
+
+  const trainPosition = useMemo(
+    () => computeTrainPosition(stops, nowMs),
+    [stops, nowMs]
+  );
+
+  // Track which stop index is the furthest recorded actual stop (for subtle table hints)
+  const lastActualStopIndex = useMemo(() => {
+    let idx = -1;
+    for (let i = stops.length - 1; i >= 0; i--) {
+      if (!stops[i].canceled && (stops[i].actualDeparture || stops[i].actualArrival)) {
+        idx = i;
+        break;
+      }
+    }
+    return idx;
+  }, [stops]);
 
   if (!train) return null;
 
   const fromName = train.fromLocation.map((l) => l.name).join(', ');
   const toName = train.toLocation.map((l) => l.name).join(', ');
+
+  const renderPositionCard = () => {
+    if (stops.length === 0 || trainPosition.state === 'unknown') return null;
+
+    const isInTransit = trainPosition.state === 'in_transit';
+    const isAtStation = trainPosition.state === 'at_station';
+    const isArrived = trainPosition.state === 'arrived';
+    const isCanceled = trainPosition.state === 'canceled';
+
+    const containerClass = isInTransit || isArrived
+      ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/35'
+      : isAtStation
+      ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-400/35'
+      : isCanceled
+      ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-200 dark:border-rose-500/35'
+      : 'bg-slate-50 dark:bg-slate-900/70 border-slate-200 dark:border-slate-800';
+
+    const iconBgClass = isInTransit || isArrived
+      ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+      : isAtStation
+      ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'
+      : isCanceled
+      ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
+      : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300';
+
+    const labelColorClass = isInTransit || isArrived
+      ? 'text-emerald-700 dark:text-emerald-400'
+      : isAtStation
+      ? 'text-amber-700 dark:text-amber-400'
+      : isCanceled
+      ? 'text-rose-700 dark:text-rose-400'
+      : 'text-slate-600 dark:text-slate-400';
+
+    const IconComponent = isInTransit
+      ? TrainFront
+      : isAtStation
+      ? MapPin
+      : isArrived
+      ? CheckCircle2
+      : isCanceled
+      ? AlertCircle
+      : Clock;
+
+    const eyebrowText = isInTransit
+      ? 'Tågets position'
+      : isAtStation
+      ? 'Står vid station'
+      : isArrived
+      ? 'Ankommet'
+      : isCanceled
+      ? 'Inställt'
+      : 'Ej avgått';
+
+    return (
+      <section
+        aria-label="Var tåget befinner sig"
+        className={`rounded-xl border px-4 py-3.5 transition-colors ${containerClass}`}
+      >
+        <div className="flex items-start gap-3">
+          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${iconBgClass}`}>
+            <IconComponent className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className={`text-[11px] font-bold uppercase tracking-wider ${labelColorClass}`}>
+              {eyebrowText}
+            </p>
+            <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
+              {trainPosition.headline}
+            </p>
+            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-snug">
+              {trainPosition.detail}
+            </p>
+
+            {isInTransit &&
+              trainPosition.fromStop &&
+              trainPosition.nextStop &&
+              typeof trainPosition.progressRatio === 'number' && (
+                <div className="pt-2 space-y-1" aria-hidden="true">
+                  <div className="h-1.5 w-full rounded-full bg-emerald-200/80 dark:bg-emerald-950 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-700"
+                      style={{ width: `${Math.round(trainPosition.progressRatio * 100)}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
+                    <span className="truncate max-w-[45%]">{trainPosition.fromStop.name}</span>
+                    <span className="truncate max-w-[45%] text-right">{trainPosition.nextStop.name}</span>
+                  </div>
+                </div>
+              )}
+          </div>
+        </div>
+      </section>
+    );
+  };
 
   return (
     <div
@@ -175,7 +322,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           <div className="sr-only" role="status" aria-live="polite">
             {!isLoading && !error && stops.length > 0
-              ? `Visar ${stops.length} stationer för ${train.trainIdent || `Tåg ${train.trainNumber}`}.`
+              ? `Visar ${stops.length} stationer för ${train.trainIdent || `Tåg ${train.trainNumber}`}. ${trainPosition.voiceOverSummary}`
               : ''}
           </div>
           {isLoading ? (
@@ -204,6 +351,8 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
             </div>
           ) : (
             <>
+              {renderPositionCard()}
+
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-900/30">
               <table className="w-full text-left border-collapse">
                 <caption className="sr-only">
@@ -244,6 +393,21 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                         ? formatTime(stop.estimatedDeparture)
                         : null;
 
+                    const isPassed =
+                      !stop.canceled &&
+                      lastActualStopIndex >= 0 &&
+                      (index < lastActualStopIndex ||
+                        (index === lastActualStopIndex && Boolean(stop.actualDeparture)));
+                    const isNextStop =
+                      (trainPosition.state === 'in_transit' ||
+                        trainPosition.state === 'at_station') &&
+                      trainPosition.nextStop?.signature.toLowerCase() ===
+                        stop.signature.toLowerCase() &&
+                      index > lastActualStopIndex;
+                    const isAtThisStop =
+                      trainPosition.state === 'at_station' &&
+                      index === lastActualStopIndex;
+
                     return (
                       <tr
                         key={`${stop.signature}-${index}`}
@@ -253,11 +417,13 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                             ? 'bg-rose-50 dark:bg-rose-950/20 text-rose-900 dark:text-rose-200'
                             : isCurrent
                             ? 'bg-amber-50 dark:bg-amber-500/15 text-slate-950 dark:text-white'
+                            : isPassed
+                            ? 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900/60'
                             : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-900/60'
                         }
                       >
                         <td className="py-3 px-3 sm:px-4 font-semibold">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             {isCurrent && (
                               <MapPin
                                 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
@@ -269,6 +435,19 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                             </span>
                             {isCurrent && (
                               <span className="sr-only"> (vald station)</span>
+                            )}
+                            {isPassed && (
+                              <span className="sr-only"> (passerad)</span>
+                            )}
+                            {isAtThisStop && (
+                              <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                Här nu
+                              </span>
+                            )}
+                            {isNextStop && (
+                              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                                Nästa
+                              </span>
                             )}
                             {stop.canceled && (
                               <span className="text-xs font-bold text-rose-700 dark:text-rose-400">
@@ -346,6 +525,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                 currentStationSignature={currentStationSignature}
                 trainIdent={train.trainIdent || `Tåg ${train.trainNumber}`}
                 isDarkMode={isDarkMode}
+                trainPosition={trainPosition}
               />
             </>
           )}

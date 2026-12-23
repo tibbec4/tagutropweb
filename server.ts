@@ -1340,6 +1340,7 @@ function generateSimulatedTrainRoute(
     orderedStations.findIndex((s) => s.signature === current.signature)
   );
 
+  const nowMs = Date.now();
   return orderedStations.map((st, idx) => {
     const diffMin = (idx - currentIdx) * 22;
     const arrMs = baseMs + diffMin * 60 * 1000 - 2 * 60 * 1000;
@@ -1351,11 +1352,16 @@ function generateSimulatedTrainRoute(
         ? track
         : String(((idx + trainNumber.charCodeAt(0)) % 6) + 1);
 
+    const arrivalTime = isOrigin ? undefined : new Date(arrMs).toISOString();
+    const departureTime = isDestination ? undefined : new Date(depMs).toISOString();
+
     return {
       signature: st.signature,
       name: st.shortName || st.name,
-      arrivalTime: isOrigin ? undefined : new Date(arrMs).toISOString(),
-      departureTime: isDestination ? undefined : new Date(depMs).toISOString(),
+      arrivalTime,
+      actualArrival: arrivalTime && arrMs <= nowMs ? arrivalTime : undefined,
+      departureTime,
+      actualDeparture: departureTime && depMs <= nowMs ? departureTime : undefined,
       track: stopTrack,
       canceled: false,
       isOrigin,
@@ -1400,6 +1406,7 @@ app.get('/api/train/route', async (req: Request, res: Response) => {
         operator: liveRoute.operator,
         stops: liveRoute.stops,
         source: 'live_trafikverket',
+        serverTime: new Date().toISOString(),
       };
       return res.json(payload);
     }
@@ -1419,6 +1426,7 @@ app.get('/api/train/route', async (req: Request, res: Response) => {
     trainIdent: trainIdentParam,
     stops: simulatedStops,
     source: 'simulated',
+    serverTime: new Date().toISOString(),
   };
   return res.json(fallbackPayload);
 });

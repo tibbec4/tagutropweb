@@ -80,6 +80,7 @@ export interface TrainRouteResponse {
   operator?: string;
   stops: TrainStop[];
   source: 'live_trafikverket' | 'simulated';
+  serverTime?: string;
 }
 
 export type TrafficStatusLevel = 'NORMAL' | 'MINOR' | 'DISRUPTION';
