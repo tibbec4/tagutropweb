@@ -1,0 +1,3 @@
+# Lokal secret-fil för Cloudflare (kopiera till .dev.vars)
+# Lägg aldrig in riktiga nycklar i denna exempelfil.
+TRAFIKVERKET_API_KEY=""
