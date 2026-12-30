@@ -285,7 +285,7 @@ async function filterDeparturesPassingStations(
   }
 
   const filterSet = new Set(filterStations.map((s) => s.toLowerCase()));
-  const candidates = rawDepartures.slice(0, 200);
+  const candidates = rawDepartures;
   const uniqueTrainNums = Array.from(
     new Set(
       candidates
@@ -320,6 +320,7 @@ async function filterDeparturesPassingStations(
             ? `<EQ name="AdvertisedTrainIdent" value="${escapeXml(chunk[0])}" />`
             : `<OR>${chunk.map((n) => `<EQ name="AdvertisedTrainIdent" value="${escapeXml(n)}" />`).join('')}</OR>`;
 
+        const filterUpperIso = new Date(Date.now() + 66 * 3600 * 1000).toISOString();
         const xmlQuery = `
           <REQUEST>
             <LOGIN authenticationkey="${apiKey}" />
@@ -329,7 +330,7 @@ async function filterDeparturesPassingStations(
                   ${locationXml}
                   ${trainXml}
                   <GT name="AdvertisedTimeAtLocation" value="$dateadd(-00:45:00)" />
-                  <LT name="AdvertisedTimeAtLocation" value="$dateadd(18:00:00)" />
+                  <LT name="AdvertisedTimeAtLocation" value="${filterUpperIso}" />
                 </AND>
               </FILTER>
             </QUERY>
@@ -614,6 +615,7 @@ async function fetchTrafikverketData(
   nearTermMetrics: { canceled: boolean; delayMinutes: number; trackChanged: boolean }[];
 } | null> {
   try {
+    const upperBoundIso = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
     const xmlQuery = `
       <REQUEST>
         <LOGIN authenticationkey="${apiKey}" />
@@ -623,7 +625,7 @@ async function fetchTrafikverketData(
               <EQ name="LocationSignature" value="${escapeXml(stationSig)}" />
               <EQ name="ActivityType" value="${activityType}" />
               <GT name="AdvertisedTimeAtLocation" value="$dateadd(-00:45:00)" />
-              <LT name="AdvertisedTimeAtLocation" value="$dateadd(12:00:00)" />
+              <LT name="AdvertisedTimeAtLocation" value="${upperBoundIso}" />
             </AND>
           </FILTER>
         </QUERY>
@@ -706,9 +708,7 @@ async function fetchTrafikverketData(
       );
     }
 
-    const sliced = announcementsRaw.slice(0, 50);
-
-    const announcements: TrainAnnouncement[] = sliced.map((raw: any, index: number) => {
+    const announcements: TrainAnnouncement[] = announcementsRaw.map((raw: any, index: number) => {
       const trainNumber = raw.AdvertisedTrainIdent || `${index + 1}`;
       const advertisedTime = raw.AdvertisedTimeAtLocation;
       const estimatedTime = raw.EstimatedTimeAtLocation;
