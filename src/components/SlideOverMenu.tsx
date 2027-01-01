@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Station } from '../types/railway';
 import { SpeechSettings } from '../utils/speechSynthesizer';
 import { handleDialogTabTrap } from '../utils/focusTrap';
+import { Language, getTranslations } from '../utils/i18n';
 import {
   X,
   MapPin,
@@ -15,6 +16,7 @@ import {
   Info,
   Sun,
   Moon,
+  Globe,
 } from 'lucide-react';
 
 const APP_VERSION = '1.0.0';
@@ -34,6 +36,8 @@ interface SlideOverMenuProps {
   onTestSpeech: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
+  language: Language;
+  onChangeLanguage: (language: Language) => void;
   isFullscreen: boolean;
   isFullscreenSupported: boolean;
   fullscreenError: string | null;
@@ -58,6 +62,8 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
   onTestSpeech,
   theme,
   onToggleTheme,
+  language,
+  onChangeLanguage,
   isFullscreen,
   isFullscreenSupported,
   fullscreenError,
@@ -66,10 +72,10 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
   isRefreshing,
   countdown,
 }) => {
+  const t = getTranslations(language);
   const drawerRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Focus management when menu opens
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => {
@@ -78,7 +84,6 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
     }
   }, [isOpen]);
 
-  // Handle Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen) return;
@@ -121,14 +126,14 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
             id="menu-dialog-title"
             className="text-lg font-bold text-slate-900 dark:text-white tracking-tight"
           >
-            Meny & Inställningar
+            {t.menuTitle}
           </h2>
           <button
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
             className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
-            aria-label="Stäng meny"
+            aria-label={t.closeMenuAria}
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -145,14 +150,14 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
               id="section-station-heading"
               className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400"
             >
-              Station
+              {t.sectionStation}
             </h3>
 
             <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2.5 min-w-0">
                 <MapPin className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
                 <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {selectedStation ? selectedStation.name : 'Ingen station vald'}
+                  {selectedStation ? selectedStation.name : t.noStationSelected}
                 </span>
               </div>
               <button
@@ -161,10 +166,14 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
                   onClose();
                   onOpenStationDialog();
                 }}
-                aria-label={selectedStation ? `Byt station från ${selectedStation.name}` : 'Välj station'}
+                aria-label={
+                  selectedStation
+                    ? t.changeStationFromAria(selectedStation.name)
+                    : t.chooseStation
+                }
                 className="px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shrink-0 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-slate-950 focus:outline-none"
               >
-                {selectedStation ? 'Byt station' : 'Välj station'}
+                {selectedStation ? t.changeStation : t.chooseStation}
               </button>
             </div>
 
@@ -173,11 +182,11 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
               type="button"
               onClick={onLocateUser}
               disabled={isLocating}
-              aria-label={isLocating ? 'Söker närmaste station via GPS...' : 'Hitta och välj närmaste station med GPS'}
+              aria-label={isLocating ? t.locatingGpsAria : t.findNearestGpsAria}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/90 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white transition-all cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
             >
               <Navigation className={`w-4 h-4 text-amber-600 dark:text-amber-400 ${isLocating ? 'animate-spin' : ''}`} aria-hidden="true" />
-              <span>{isLocating ? 'Söker närmaste station...' : 'Hitta närmaste station (GPS)'}</span>
+              <span>{isLocating ? t.locatingGps : t.findNearestGps}</span>
             </button>
 
             {locationError && (
@@ -198,23 +207,25 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
                 onOpenFilterDialog();
               }}
               aria-haspopup="dialog"
-              aria-label={`Filter, ${filterStationCount > 0 ? `${filterStationCount} stationer valda` : 'inga stationer valda'}. Öppnar filterdialogruta.`}
+              aria-label={t.filterButtonAria(filterStationCount)}
               className="w-full flex items-center justify-between gap-3 py-2.5 px-4 rounded-xl bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/90 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
             >
               <div className="flex items-center gap-2.5">
                 <Filter className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-                <span>Filter</span>
+                <span>{t.filterLabel}</span>
               </div>
               <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
                 <span>
-                  {filterStationCount > 0 ? `${filterStationCount} valda` : 'Inga valda'}
+                  {filterStationCount > 0
+                    ? t.filterSelectedCount(filterStationCount)
+                    : t.filterNoneSelected}
                 </span>
                 <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" />
               </div>
             </button>
           </section>
 
-          {/* Section 2: Visning (Tema & Fullskärm) */}
+          {/* Section 2: Display (Language, Theme & Fullscreen) */}
           <section
             aria-labelledby="section-display-heading"
             className="p-5 space-y-4"
@@ -228,8 +239,56 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
               ) : (
                 <Maximize2 className="w-4 h-4" aria-hidden="true" />
               )}
-              <span>Visning</span>
+              <span>{t.sectionDisplay}</span>
             </h3>
+
+            {/* Language Selector (Svenska / English) */}
+            <div className="flex items-center justify-between gap-4 pt-1">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Globe className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span id="label-language-select" className="text-sm font-semibold text-slate-900 dark:text-white block">
+                    {t.languageLabel}
+                  </span>
+                  <p id="desc-language-select" className="text-xs text-slate-600 dark:text-slate-400">
+                    {t.languageDesc}
+                  </p>
+                </div>
+              </div>
+              <div
+                role="radiogroup"
+                aria-labelledby="label-language-select"
+                aria-describedby="desc-language-select"
+                className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/80 dark:bg-slate-900 border border-slate-300/80 dark:border-slate-800 shrink-0"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={language === 'sv'}
+                  onClick={() => onChangeLanguage('sv')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none ${
+                    language === 'sv'
+                      ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  {t.languageSv}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={language === 'en'}
+                  onClick={() => onChangeLanguage('en')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none ${
+                    language === 'en'
+                      ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  {t.languageEn}
+                </button>
+              </div>
+            </div>
 
             {/* Theme toggle: Dark / Light mode */}
             <div className="flex items-center justify-between gap-4 pt-1">
@@ -241,12 +300,10 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
                 )}
                 <div>
                   <span id="label-theme-toggle" className="text-sm font-semibold text-slate-900 dark:text-white block">
-                    Mörkt läge
+                    {t.darkModeLabel}
                   </span>
                   <p id="desc-theme-toggle" className="text-xs text-slate-600 dark:text-slate-400">
-                    {theme === 'dark'
-                      ? 'Mörkt tema aktivt (växla till ljust läge)'
-                      : 'Ljust tema aktivt (växla till mörkt läge)'}
+                    {theme === 'dark' ? t.darkModeActiveDesc : t.lightModeActiveDesc}
                   </p>
                 </div>
               </div>
@@ -276,12 +333,10 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
             <div className="flex items-center justify-between gap-4 pt-1">
               <div>
                 <span id="label-fullscreen-toggle" className="text-sm font-semibold text-slate-900 dark:text-white block">
-                  Fullskärmsläge
+                  {t.fullscreenLabel}
                 </span>
                 <p id="desc-fullscreen-toggle" className="text-xs text-slate-600 dark:text-slate-400">
-                  {isFullscreen
-                    ? 'Tågtavlan visas i fullskärm'
-                    : 'Visa tågtavlan över hela skärmen'}
+                  {isFullscreen ? t.fullscreenActiveDesc : t.fullscreenInactiveDesc}
                 </p>
               </div>
               <button
@@ -309,7 +364,7 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
 
             {!isFullscreenSupported && (
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                Fullskärmsläge stöds inte av den här webbläsaren.
+                {t.fullscreenUnsupported}
               </p>
             )}
 
@@ -324,7 +379,7 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
             )}
           </section>
 
-          {/* Section 3: Talande tågtavla (Röst & Tal) */}
+          {/* Section 3: Voice & Speech */}
           <section
             aria-labelledby="section-speech-heading"
             className="p-5 space-y-4"
@@ -334,17 +389,17 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
               className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1.5"
             >
               <Volume2 className="w-4 h-4" aria-hidden="true" />
-              <span>Röst & Tal (Svenskt tal)</span>
+              <span>{t.speechSectionTitle}</span>
             </h3>
 
             {/* Toggle: Auto-speak on disruptions */}
             <div className="flex items-center justify-between gap-4 pt-1">
               <div>
                 <span id="label-speech-auto" className="text-sm font-semibold text-slate-900 dark:text-white block">
-                  Automatisk uppläsning
+                  {t.autoSpeakLabel}
                 </span>
                 <p id="desc-speech-auto" className="text-xs text-slate-600 dark:text-slate-400">
-                  Ropa ut nya förseningar och spårändringar automatiskt
+                  {t.autoSpeakDesc}
                 </p>
               </div>
               <button
@@ -375,7 +430,7 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
             <div className="space-y-1.5 pt-2">
               <div className="flex items-center justify-between text-xs">
                 <label htmlFor="speech-rate-slider" className="text-slate-700 dark:text-slate-300 font-medium">
-                  Talhastighet
+                  {t.speechRateLabel}
                 </label>
                 <span className="font-mono text-amber-700 dark:text-amber-300 font-semibold" aria-hidden="true">
                   {speechSettings.rate.toFixed(1)}x
@@ -388,11 +443,11 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
                 max="1.2"
                 step="0.1"
                 value={speechSettings.rate}
-                aria-label="Talhastighet"
+                aria-label={t.speechRateLabel}
                 aria-valuemin={0.8}
                 aria-valuemax={1.2}
                 aria-valuenow={speechSettings.rate}
-                aria-valuetext={`${speechSettings.rate.toFixed(1)} gånger normal hastighet`}
+                aria-valuetext={t.speechRateValueText(speechSettings.rate.toFixed(1))}
                 onChange={(e) => onUpdateSpeechSettings({ rate: parseFloat(e.target.value) })}
                 className="w-full accent-amber-600 dark:accent-amber-400 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400"
               />
@@ -402,15 +457,15 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
             <button
               type="button"
               onClick={onTestSpeech}
-              aria-label="Provlyssna svensk röstannonsering"
+              aria-label={t.testVoiceAria}
               className="w-full py-2 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white border border-slate-200 dark:border-slate-800 transition-colors flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
             >
               <Volume2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              <span>Provlyssna röst</span>
+              <span>{t.testVoiceButton}</span>
             </button>
           </section>
 
-          {/* Section 4: Trafikverket Status & Refresh (only shown once a station is selected) */}
+          {/* Section 4: Realtime Status & Refresh */}
           {selectedStation && (
             <section
               aria-labelledby="section-status-heading"
@@ -420,20 +475,20 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
                 id="section-status-heading"
                 className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400"
               >
-                Realtidsstatus
+                {t.sectionStatus}
               </h3>
 
               <div className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300">
-                <span>Automatisk uppdatering:</span>
+                <span>{t.autoRefreshLabel}</span>
                 <span className="font-mono text-amber-700 dark:text-amber-300 font-bold" aria-live="off">
-                  om {countdown} sekunder
+                  {t.autoRefreshInSeconds(countdown)}
                 </span>
               </div>
 
               {/* Countdown progress bar */}
               <div
                 role="progressbar"
-                aria-label="Tid till nästa automatiska uppdatering"
+                aria-label={t.autoRefreshProgressAria}
                 aria-valuemin={0}
                 aria-valuemax={30}
                 aria-valuenow={countdown}
@@ -452,16 +507,16 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
                   onClose();
                 }}
                 disabled={isRefreshing}
-                aria-label={isRefreshing ? 'Hämtar data från Trafikverket...' : 'Uppdatera tågtavla manuellt från Trafikverket'}
+                aria-label={isRefreshing ? t.refreshingDataAria : t.refreshNowAria}
                 className="w-full mt-2 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm transition-all cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
               >
                 <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{isRefreshing ? 'Hämtar data...' : 'Uppdatera tågtavla nu'}</span>
+                <span>{isRefreshing ? t.refreshingDataButton : t.refreshNowButton}</span>
               </button>
             </section>
           )}
 
-          {/* Section 5: Om (Version & Datakälla) */}
+          {/* Section 5: About */}
           <section
             aria-labelledby="section-about-heading"
             className="p-5 space-y-2.5"
@@ -471,16 +526,18 @@ export const SlideOverMenu: React.FC<SlideOverMenuProps> = ({
               className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1.5"
             >
               <Info className="w-4 h-4" aria-hidden="true" />
-              <span>Om</span>
+              <span>{t.sectionAbout}</span>
             </h3>
 
             <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="font-semibold text-slate-900 dark:text-white">Talande tågtavla</span>
-              <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">Version {APP_VERSION}</span>
+              <span className="font-semibold text-slate-900 dark:text-white">{t.appTitle}</span>
+              <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                {t.aboutVersion(APP_VERSION)}
+              </span>
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Avgångar, ankomster, spårändringar och trafikmeddelanden hämtas från Trafikverkets öppna API.
+              {t.aboutDataSource}
             </p>
           </section>
         </div>

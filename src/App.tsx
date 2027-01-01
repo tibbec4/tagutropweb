@@ -25,6 +25,12 @@ import {
   speakAnnouncement,
   stopSpeech,
 } from './utils/speechSynthesizer';
+import {
+  Language,
+  LANGUAGE_STORAGE_KEY,
+  getInitialLanguage,
+  getTranslations,
+} from './utils/i18n';
 
 const REFRESH_INTERVAL_SECONDS = 30;
 
@@ -106,6 +112,9 @@ function persistSelectedStation(station: Station) {
 export default function App() {
   // Theme State (defaults to dark, persisted in localStorage)
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
+  // Language State (defaults to Swedish, persisted in localStorage)
+  const [language, setLanguage] = useState<Language>(() => getInitialLanguage());
+  const t = useMemo(() => getTranslations(language), [language]);
 
   useEffect(() => {
     const isDark = theme === 'dark';
@@ -117,6 +126,16 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.title = t.appTitle;
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [language, t.appTitle]);
 
   // Station State (restored directly from user storage; no geolocation needed on revisit)
   const [stations, setStations] = useState<Station[]>(SWEDISH_STATIONS);
@@ -314,7 +333,7 @@ export default function App() {
     (isInitialAutoLaunch = false) => {
       if (!navigator.geolocation) {
         if (!isInitialAutoLaunch) {
-          setLocationError('Geolokalisering stöds inte av din webbläsare.');
+          setLocationError(t.geolocationUnsupported);
         }
         return;
       }
@@ -336,16 +355,16 @@ export default function App() {
           setIsLocating(false);
           if (!isInitialAutoLaunch) {
             if (error.code === error.PERMISSION_DENIED) {
-              setLocationError('Platsbehörighet nekades. Välj en station manuellt istället.');
+              setLocationError(t.geolocationDenied);
             } else {
-              setLocationError('Kunde inte läsa av din position. Försök igen eller välj station manuellt.');
+              setLocationError(t.geolocationFailed);
             }
           }
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
       );
     },
-    [loadStationsFromApi, applySelectedStation]
+    [loadStationsFromApi, applySelectedStation, t]
   );
 
   // Load stations from API on mount without triggering geolocation
@@ -377,8 +396,9 @@ export default function App() {
           isFilterEnabled && filterStationSignatures.length > 0 && activityType === 'Avgang'
             ? `&filter=${encodeURIComponent(filterStationSignatures.join(','))}`
             : '';
+        const langQuery = language === 'en' ? '&lang=en' : '';
         const res = await fetch(
-          `/api/trains?station=${encodeURIComponent(targetStationSig)}&type=${encodeURIComponent(activityType)}${filterQuery}`,
+          `/api/trains?station=${encodeURIComponent(targetStationSig)}&type=${encodeURIComponent(activityType)}${filterQuery}${langQuery}`,
           { signal: controller.signal }
         );
         if (!res.ok) {
@@ -418,8 +438,8 @@ export default function App() {
             const key = `${train.id}-${train.track}-${train.delayMinutes}-${train.canceled}`;
             if (!prevDisruptionsRef.current.has(key) && (train.trackChanged || train.delayMinutes > 0 || train.canceled)) {
               playSwedishStationChime();
-              const text = formatTrainSpokenText(train, activityType, selectedStation.name);
-              speakAnnouncement(text, speechSettings);
+              const text = formatTrainSpokenText(train, activityType, selectedStation.name, language);
+              speakAnnouncement(text, speechSettings, undefined, language);
               break; // Speak the first new disruption to avoid audio clash
             }
           }
@@ -438,7 +458,7 @@ export default function App() {
         setCountdown(REFRESH_INTERVAL_SECONDS);
       }
     },
-    [selectedStation, activityType, speechSettings, isFilterEnabled, filterStationSignatures]
+    [selectedStation, activityType, speechSettings, isFilterEnabled, filterStationSignatures, language]
   );
 
   // Detect browser offline/online transitions immediately
@@ -541,10 +561,10 @@ export default function App() {
   const handleTestSpeech = () => {
     playSwedishStationChime();
     speakAnnouncement(
-      selectedStation
-        ? `Välkommen till talande tågtavla för ${selectedStation.name}. Detta är ett rösttest.`
-        : 'Välkommen till talande tågtavla. Detta är ett rösttest.',
-      speechSettings
+      t.testVoiceMessage(selectedStation?.name),
+      speechSettings,
+      undefined,
+      language
     );
   };
 
@@ -557,10 +577,17 @@ export default function App() {
   const handleToggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
-      setSrAnnouncement(
-        next === 'dark' ? 'Mörkt läge aktiverat.' : 'Ljust läge aktiverat.'
-      );
+      setSrAnnouncement(next === 'dark' ? t.darkModeAnnounce : t.lightModeAnnounce);
       return next;
+    });
+  }, [t]);
+
+  const handleChangeLanguage = useCallback((nextLang: Language) => {
+    setLanguage((prev) => {
+      if (prev === nextLang) return prev;
+      stopSpeech();
+      setSrAnnouncement(getTranslations(nextLang).languageChangedAnnounce(nextLang));
+      return nextLang;
     });
   }, []);
 
@@ -610,33 +637,33 @@ export default function App() {
         } else if (doc.webkitExitFullscreen) {
           await doc.webkitExitFullscreen();
         }
-        setSrAnnouncement('Fullskärmsläge avslutat.');
+        setSrAnnouncement(t.fullscreenExitedAnnounce);
       } else {
         if (rootEl.requestFullscreen) {
           await rootEl.requestFullscreen();
         } else if (rootEl.webkitRequestFullscreen) {
           await rootEl.webkitRequestFullscreen();
         } else {
-          setFullscreenError('Fullskärmsläge stöds inte i den här webbläsaren.');
+          setFullscreenError(t.fullscreenUnsupported);
           return;
         }
-        setSrAnnouncement('Fullskärmsläge aktiverat.');
+        setSrAnnouncement(t.fullscreenEnteredAnnounce);
       }
     } catch {
-      setFullscreenError('Kunde inte aktivera fullskärmsläge (kan vara blockerat av webbläsare eller inbäddad vy).');
+      setFullscreenError(t.fullscreenError);
     }
-  }, []);
+  }, [t]);
 
   // Keep document title consistent and announce to screen readers on view changes
   useEffect(() => {
-    document.title = 'Talande tågtavla';
+    document.title = t.appTitle;
     if (!selectedStation) {
-      setSrAnnouncement('Välkommen till Talande tågtavla. Välj din station för att börja.');
+      setSrAnnouncement(t.welcomeAnnounce);
       return;
     }
-    const typeLabel = activityType === 'Avgang' ? 'Avgångar' : 'Ankomster';
-    setSrAnnouncement(`Visar nu ${typeLabel} för ${selectedStation.name}.`);
-  }, [selectedStation, activityType]);
+    const typeLabel = activityType === 'Avgang' ? t.departuresLower : t.arrivalsLower;
+    setSrAnnouncement(t.showingNowAnnounce(typeLabel, selectedStation.name));
+  }, [selectedStation, activityType, t]);
 
   // Quick-access major hubs for the welcome screen
   const quickWelcomeStations = useMemo(() => {
@@ -657,13 +684,13 @@ export default function App() {
     if (prev === null && apiConnectionIssue !== null) {
       setSrAnnouncement(
         apiConnectionIssue === 'simulated'
-          ? 'Kunde inte nå Trafikverkets API. Visad data är inte i realtid.'
-          : 'Anslutningen till Trafikverkets API har förlorats. Visad data är inte i realtid.'
+          ? t.connectionSimulatedAnnounce
+          : t.connectionLostAnnounce
       );
     } else if (prev !== null && apiConnectionIssue === null) {
-      setSrAnnouncement('Anslutningen till Trafikverkets API är återställd. Visar nu data i realtid.');
+      setSrAnnouncement(t.connectionRestoredAnnounce);
     }
-  }, [apiConnectionIssue]);
+  }, [apiConnectionIssue, t]);
 
   const handleCloseMenu = () => {
     setIsMenuOpen(false);
@@ -729,14 +756,14 @@ export default function App() {
       setIsLoading(true);
       setSrAnnouncement(
         enabled
-          ? `Filter aktiverat för ${filterStationSignatures.length} valda stationer.`
-          : 'Filter inaktiverat. Visar alla avgångar.'
+          ? t.filterEnabledAnnounce(filterStationSignatures.length)
+          : t.filterDisabledAllAnnounce
       );
     } else {
       setSrAnnouncement(
         enabled
-          ? 'Filter aktiverat, men inga stationer är valda ännu.'
-          : 'Filter inaktiverat.'
+          ? t.filterEnabledEmptyAnnounce
+          : t.filterDisabledAnnounce
       );
     }
   };
@@ -769,7 +796,7 @@ export default function App() {
           }}
           className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2.5 focus:bg-amber-400 focus:text-slate-950 focus:font-bold focus:rounded-xl focus:shadow-2xl focus:outline-none"
         >
-          Hoppa direkt till tidtabellen
+          {t.skipToTimetable}
         </a>
 
         {/* Subtle top banner when Trafikverket API connection is lost */}
@@ -778,13 +805,15 @@ export default function App() {
           lastLiveSyncAt={lastLiveSyncAt}
           isRetrying={isRefreshing || isLoading}
           onRetry={() => fetchTrains(announcements.length > 0)}
+          language={language}
         />
 
-      {/* 1. Header at the top: 'Talande tågtavla' + three dashes menu to the right */}
+      {/* 1. Header at the top: wordmark + three dashes menu to the right */}
       <Header
         onOpenMenu={() => setIsMenuOpen(true)}
         isMenuOpen={isMenuOpen}
         menuButtonRef={menuButtonRef}
+        language={language}
       />
 
       {selectedStation ? (
@@ -794,6 +823,7 @@ export default function App() {
             station={selectedStation}
             trafficStatus={trafficStatus}
             isLoading={isLoading}
+            language={language}
           />
 
           {/* Active filter summary framed right above the tabs when any station is selected */}
@@ -802,6 +832,7 @@ export default function App() {
             isFilterEnabled={isFilterEnabled}
             onToggleFilterEnabled={handleToggleFilterEnabled}
             activityType={activityType}
+            language={language}
           />
 
           {/* 3. Tabs for departures and arrivals below */}
@@ -813,9 +844,10 @@ export default function App() {
               setIsLoading(true);
             }}
             count={visibleAnnouncements.length}
+            language={language}
           />
 
-          {/* 4. Three column list with time, train and track */}
+          {/* 4. Departure/arrival card list */}
           <main
             id="main-content"
             role="main"
@@ -830,6 +862,7 @@ export default function App() {
               stationName={selectedStation.name}
               onSelectTrain={handleSelectTrain}
               isFilterActive={isFilterEnabled && filterStationSignatures.length > 0}
+              language={language}
             />
           </main>
         </>
@@ -844,11 +877,12 @@ export default function App() {
           }}
           quickStations={quickWelcomeStations}
           onSelectStation={handleSelectStation}
+          language={language}
         />
       )}
       </div>
 
-      {/* Slide-over Menu (Byt station trigger, GPS, Filter, speech settings, and refresh) */}
+      {/* Slide-over Menu */}
       <SlideOverMenu
         isOpen={isMenuOpen}
         onClose={handleCloseMenu}
@@ -871,6 +905,8 @@ export default function App() {
         onTestSpeech={handleTestSpeech}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        language={language}
+        onChangeLanguage={handleChangeLanguage}
         isFullscreen={isFullscreen}
         isFullscreenSupported={isFullscreenSupported}
         fullscreenError={fullscreenError}
@@ -880,7 +916,7 @@ export default function App() {
         countdown={countdown}
       />
 
-      {/* Station Switcher Dialog with Autocomplete, Recent Stations, and Cancel Button */}
+      {/* Station Switcher Dialog */}
       <StationDialog
         isOpen={isStationDialogOpen}
         onClose={handleCloseStationDialog}
@@ -889,23 +925,26 @@ export default function App() {
         onSelectStation={handleSelectStation}
         recentStations={recentStations}
         onClearRecentStations={handleClearRecentStations}
+        language={language}
       />
 
-      {/* Filter Dialog with All Stations Checkboxes, Rensa, Ok, Avbryt */}
+      {/* Filter Dialog */}
       <FilterDialog
         isOpen={isFilterDialogOpen}
         onClose={handleCloseFilterDialog}
         stations={stations}
         selectedSignatures={filterStationSignatures}
         onConfirm={handleConfirmFilter}
+        language={language}
       />
 
-      {/* Train Route Dialog showing all stations with arrival, departure, and track */}
+      {/* Train Route Dialog */}
       <TrainRouteDialog
         train={selectedTrainForRoute}
         currentStationSignature={selectedStation?.signature ?? 'Cst'}
         onClose={handleCloseTrainRoute}
         isDarkMode={theme === 'dark'}
+        language={language}
       />
     </div>
   );

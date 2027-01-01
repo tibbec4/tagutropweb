@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { TrainStop } from '../types/railway';
 import { TrainPositionInfo } from '../utils/trainPosition';
 import { Map as MapIcon } from 'lucide-react';
+import { Language, getTimeLocale, getTranslations } from '../utils/i18n';
 
 interface TrainRouteMapProps {
   stops: TrainStop[];
@@ -11,6 +12,7 @@ interface TrainRouteMapProps {
   trainIdent: string;
   isDarkMode?: boolean;
   trainPosition?: TrainPositionInfo;
+  language: Language;
 }
 
 function escapeHtml(text: string): string {
@@ -22,10 +24,10 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function formatShortTime(isoString?: string): string {
+function formatShortTime(isoString: string | undefined, language: Language): string {
   if (!isoString) return '–';
   try {
-    return new Date(isoString).toLocaleTimeString('sv-SE', {
+    return new Date(isoString).toLocaleTimeString(getTimeLocale(language), {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -40,7 +42,9 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
   trainIdent,
   isDarkMode = true,
   trainPosition,
+  language,
 }) => {
+  const t = getTranslations(language);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const trainLayerRef = useRef<L.LayerGroup | null>(null);
@@ -73,13 +77,10 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
       attributionControl: true,
     });
     L.control.zoom({
-      zoomInTitle: 'Zooma in',
-      zoomOutTitle: 'Zooma ut',
+      zoomInTitle: t.mapZoomInTitle,
+      zoomOutTitle: t.mapZoomOutTitle,
     }).addTo(map);
-    map.getContainer().setAttribute(
-      'aria-label',
-      `Interaktiv karta över färdväg för ${trainIdent}`
-    );
+    map.getContainer().setAttribute('aria-label', t.mapAriaLabel(trainIdent));
     mapRef.current = map;
 
     const latLngs: L.LatLngTuple[] = mappableStops.map((s) => [s.latitude, s.longitude]);
@@ -177,14 +178,15 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
 
       const marker = L.circleMarker([stop.latitude, stop.longitude], markerOptions).addTo(map);
 
-      const arrText = formatShortTime(stop.estimatedArrival || stop.arrivalTime);
-      const depText = formatShortTime(stop.estimatedDeparture || stop.departureTime);
+      const arrText = formatShortTime(stop.estimatedArrival || stop.arrivalTime, language);
+      const depText = formatShortTime(stop.estimatedDeparture || stop.departureTime, language);
       const timeLines: string[] = [];
-      if (arrText !== '–') timeLines.push(`Ank ${escapeHtml(arrText)}`);
-      if (depText !== '–') timeLines.push(`Avg ${escapeHtml(depText)}`);
-      const trackPart = stop.track && stop.track !== '-' ? ` · Spår ${escapeHtml(stop.track)}` : '';
-      const canceledPart = stop.canceled ? ' · Inställd' : '';
-      const currentPart = isCurrent ? ' (Vald station)' : '';
+      if (arrText !== '–') timeLines.push(`${t.mapPopupArr} ${escapeHtml(arrText)}`);
+      if (depText !== '–') timeLines.push(`${t.mapPopupDep} ${escapeHtml(depText)}`);
+      const trackPart =
+        stop.track && stop.track !== '-' ? ` · ${t.mapPopupTrack} ${escapeHtml(stop.track)}` : '';
+      const canceledPart = stop.canceled ? ` · ${t.mapPopupCancelled}` : '';
+      const currentPart = isCurrent ? t.mapPopupSelectedStation : '';
 
       const titleColor = isCurrent
         ? isDarkMode
@@ -201,7 +203,7 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
             ${escapeHtml(stop.name)}${escapeHtml(currentPart)}
           </div>
           <div style="color:${subtitleColor};margin-top:2px;">
-            ${timeLines.join(' · ') || 'Passage'}${trackPart}${canceledPart}
+            ${timeLines.join(' · ') || t.mapPopupPass}${trackPart}${canceledPart}
           </div>
         </div>
       `;
@@ -244,7 +246,7 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
       map.remove();
       mapRef.current = null;
     };
-  }, [mappableStops, currentStationSignature, isDarkMode, trainIdent]);
+  }, [mappableStops, currentStationSignature, isDarkMode, trainIdent, language, t]);
 
   // Lightweight update for the live train marker so countdown ticks never reset zoom/pan
   useEffect(() => {
@@ -323,39 +325,44 @@ export const TrainRouteMap: React.FC<TrainRouteMapProps> = ({
 
   const routeSummary =
     mappableStops.length >= 2
-      ? `Karta över ${trainIdent} från ${mappableStops[0].name} till ${mappableStops[mappableStops.length - 1].name} via ${mappableStops.length} stationer.`
-      : `Karta för ${trainIdent} vid ${mappableStops[0].name}.`;
+      ? t.mapSummaryRange(
+          trainIdent,
+          mappableStops[0].name,
+          mappableStops[mappableStops.length - 1].name,
+          mappableStops.length
+        )
+      : t.mapSummarySingle(trainIdent, mappableStops[0].name);
 
   return (
     <section
-      aria-label={`Karta över färdväg för ${trainIdent}`}
+      aria-label={t.mapAriaLabel(trainIdent)}
       className="train-route-map rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 overflow-hidden"
     >
       <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800/80 bg-slate-100/90 dark:bg-slate-900/80 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <MapIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-            Färdväg på karta
+            {t.mapHeading}
           </h3>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400" aria-hidden="true">
           {trainPosition?.state === 'in_transit' && trainPosition.interpolatedCoords && (
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 dark:bg-emerald-400 border border-white inline-block" />
-              Tågets position
+              {t.mapLegendTrainPos}
             </span>
           )}
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-600 dark:bg-amber-400 border border-white inline-block" />
-            Vald station
+            {t.mapLegendSelectedStation}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-white dark:bg-slate-100 border border-amber-600 dark:border-amber-400 inline-block" />
-            Start/Mål
+            {t.mapLegendStartEnd}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-slate-500 dark:bg-slate-400 inline-block" />
-            Uppehåll
+            {t.mapLegendStop}
           </span>
         </div>
       </div>

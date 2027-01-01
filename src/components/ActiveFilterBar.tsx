@@ -1,11 +1,13 @@
 import React from 'react';
 import { Station } from '../types/railway';
+import { Language, getTranslations } from '../utils/i18n';
 
 interface ActiveFilterBarProps {
   filteredStations: Station[];
   isFilterEnabled: boolean;
   onToggleFilterEnabled: (enabled: boolean) => void;
   activityType: 'Avgang' | 'Ankomst';
+  language: Language;
 }
 
 export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = ({
@@ -13,14 +15,16 @@ export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = ({
   isFilterEnabled,
   onToggleFilterEnabled,
   activityType,
+  language,
 }) => {
   if (filteredStations.length === 0) return null;
 
+  const t = getTranslations(language);
   const stationNamesList = filteredStations.map((s) => s.name).join(', ');
 
   return (
     <section
-      aria-label="Stationsfilter"
+      aria-label={t.stationFilterRegionAria}
       className="shrink-0 w-full px-4 sm:px-8 pt-3"
     >
       <fieldset
@@ -35,7 +39,7 @@ export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = ({
             isFilterEnabled ? 'text-amber-700 dark:text-amber-300' : 'text-slate-700 dark:text-slate-300'
           }`}
         >
-          Filter
+          {t.filterLegend}
         </legend>
 
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -46,7 +50,9 @@ export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = ({
           >
             <span>{stationNamesList}</span>
             {activityType === 'Ankomst' && isFilterEnabled && (
-              <span className="text-xs text-slate-500 dark:text-slate-400 ml-1.5">(gäller avgångar)</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 ml-1.5">
+                {t.filterAppliesToDepartures}
+              </span>
             )}
           </p>
 
@@ -62,10 +68,10 @@ export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = ({
               onChange={(e) => onToggleFilterEnabled(e.target.checked)}
               className="w-4 h-4 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-900 accent-amber-500 dark:accent-amber-400 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400"
             />
-            <span>Aktivt</span>
+            <span>{t.filterActiveLabel}</span>
           </label>
           <span id="board-activate-filter-desc" className="sr-only">
-            {`Filtrerar avgångar efter ${filteredStations.length} valda stationer: ${stationNamesList}.`}
+            {t.filterDescriptionSr(filteredStations.length, stationNamesList)}
           </span>
         </div>
       </fieldset>

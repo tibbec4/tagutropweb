@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigation, Search, TrainFront } from 'lucide-react';
 import { Station } from '../types/railway';
+import { Language, getTranslations } from '../utils/i18n';
 
 interface WelcomeViewProps {
   onLocateUser: () => void;
@@ -9,6 +10,7 @@ interface WelcomeViewProps {
   onOpenStationDialog: () => void;
   quickStations: Station[];
   onSelectStation: (station: Station) => void;
+  language: Language;
 }
 
 export const WelcomeView: React.FC<WelcomeViewProps> = ({
@@ -18,7 +20,10 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   onOpenStationDialog,
   quickStations,
   onSelectStation,
+  language,
 }) => {
+  const t = getTranslations(language);
+
   return (
     <main
       id="main-content"
@@ -34,11 +39,11 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
           </div>
 
           <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight text-balance">
-            Hitta din tågstation
+            {t.welcomeTitle}
           </h2>
 
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto">
-            Få realtidsinformation om avgångar, ankomster, spårändringar och förseningar direkt från närmaste station.
+            {t.welcomeBody}
           </p>
         </div>
 
@@ -48,11 +53,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
             type="button"
             onClick={onLocateUser}
             disabled={isLocating}
-            aria-label={
-              isLocating
-                ? 'Söker närmaste station via geolokalisering...'
-                : 'Hitta min station med hjälp av din nuvarande plats'
-            }
+            aria-label={isLocating ? t.locatingStationAria : t.findMyStationAria}
             className="w-full sm:w-auto min-w-[260px] min-h-[56px] px-8 py-4 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 font-bold text-base sm:text-lg inline-flex items-center justify-center gap-3 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-slate-950 focus:outline-none"
           >
             <Navigation
@@ -60,12 +61,12 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
               aria-hidden="true"
             />
             <span className="whitespace-nowrap">
-              {isLocating ? 'Söker närmaste station...' : 'Hitta min station'}
+              {isLocating ? t.locatingGps : t.findMyStation}
             </span>
           </button>
 
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Använder enhetens plats för att välja stationen närmast dig.
+            {t.usesDeviceLocationHint}
           </p>
 
           {locationError && (
@@ -88,16 +89,16 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
             className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-slate-950 focus:outline-none"
           >
             <Search className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-            <span>Välj station manuellt</span>
+            <span>{t.chooseStationManually}</span>
           </button>
 
           {quickStations.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs text-slate-600 dark:text-slate-400">Eller börja direkt med en större knutpunkt:</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400">{t.quickHubsIntro}</p>
               <ul
                 className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 m-0 p-0 list-none"
                 role="list"
-                aria-label="Större knutpunkter"
+                aria-label={t.quickHubsAria}
               >
                 {quickStations.map((station) => (
                   <li key={station.signature} className="m-0 p-0 list-none">

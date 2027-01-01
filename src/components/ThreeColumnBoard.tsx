@@ -2,6 +2,7 @@ import React from 'react';
 import { TrainAnnouncement } from '../types/railway';
 import { AlertTriangle, AlertCircle } from 'lucide-react';
 import { getTrainTypeMeta } from './TrainTypeIcon';
+import { Language, getTimeLocale, getTranslations } from '../utils/i18n';
 
 interface ThreeColumnBoardProps {
   announcements: TrainAnnouncement[];
@@ -11,6 +12,7 @@ interface ThreeColumnBoardProps {
   stationName: string;
   onSelectTrain: (train: TrainAnnouncement) => void;
   isFilterActive?: boolean;
+  language: Language;
 }
 
 export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
@@ -21,12 +23,16 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
   stationName,
   onSelectTrain,
   isFilterActive = false,
+  language,
 }) => {
+  const t = getTranslations(language);
+  const locale = getTimeLocale(language);
+
   const formatTime = (isoString?: string) => {
     if (!isoString) return '--:--';
     try {
       const date = new Date(isoString);
-      return date.toLocaleTimeString('sv-SE', {
+      return date.toLocaleTimeString(locale, {
         hour: '2-digit',
         minute: '2-digit',
       });
@@ -53,12 +59,12 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
         >
           <AlertCircle className="w-10 h-10 text-slate-400 dark:text-slate-500 mb-3" aria-hidden="true" />
           <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
-            Inga {activityType === 'Avgang' ? 'avgångar' : 'ankomster'} hittades
+            {t.noTrainsFoundTitle(activityType === 'Avgang')}
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-400 max-w-sm">
             {isFilterActive && activityType === 'Avgang'
-              ? `Inga avgångar från ${stationName} passerar någon av de valda filterstationerna just nu.`
-              : `Det finns inga schemalagda tåg just nu vid ${stationName}.`}
+              ? t.noTrainsFilteredBody(stationName)
+              : t.noTrainsBody(stationName)}
           </p>
         </div>
       </div>
@@ -82,8 +88,8 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
       {isFetching && (
         <span className="sr-only" role="status" aria-live="polite">
           {announcements.length === 0
-            ? `Laddar ${activityType === 'Avgang' ? 'avgångar' : 'ankomster'} för ${stationName}...`
-            : `Uppdaterar ${activityType === 'Avgang' ? 'avgångar' : 'ankomster'} för ${stationName}...`}
+            ? t.loadingBoardSr(activityType === 'Avgang', stationName)
+            : t.refreshingBoardSr(activityType === 'Avgang', stationName)}
         </span>
       )}
 
@@ -118,7 +124,7 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
         >
           <ul
             role="list"
-            aria-label={`${activityType === 'Avgang' ? 'Tågavgångar' : 'Tågankomster'} vid ${stationName}`}
+            aria-label={t.boardListAria(activityType === 'Avgang', stationName)}
             className={`flex-1 min-h-0 overflow-y-auto space-y-3 m-0 p-0 pb-2 list-none transition-opacity duration-200 ${
               isLoading ? 'opacity-70' : 'opacity-100'
             }`}
@@ -137,8 +143,8 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
 
               // Target destination or origin
               const locations = isDeparture ? train.toLocation : train.fromLocation;
-              const locationNames = locations.map((l) => l.name).join(', ') || 'Okänd';
-              const headingLabel = isDeparture ? locationNames : `Från ${locationNames}`;
+              const locationNames = locations.map((l) => l.name).join(', ') || t.unknownLabel;
+              const headingLabel = isDeparture ? locationNames : t.fromPrefix(locationNames);
 
               // Via stations shown in amber directly underneath destination
               const viaNames = (train.viaLocations || []).map((v) => v.name).filter(Boolean).join(', ');
@@ -163,13 +169,13 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
               const preliminaryNotices = isCancelled
                 ? []
                 : uniqueDeviations.filter((desc) =>
-                    /preliminär|justeras\s+både\s+framåt\s+och\s+bakåt/i.test(desc)
+                    /preliminär|justeras\s+både\s+framåt\s+och\s+bakåt|preliminary|adjusted\s+earlier\s+or\s+later/i.test(desc)
                   );
 
               const regularDeviations = isCancelled
                 ? []
                 : uniqueDeviations.filter((desc) => {
-                    if (/preliminär|justeras\s+både\s+framåt\s+och\s+bakåt/i.test(desc)) {
+                    if (/preliminär|justeras\s+både\s+framåt\s+och\s+bakåt|preliminary|adjusted\s+earlier\s+or\s+later/i.test(desc)) {
                       return false;
                     }
                     const normalized = desc.toLowerCase();
@@ -188,36 +194,41 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
                   });
 
               // Unique cancellation reasons
-              const cancelReasons = uniqueDeviations.filter(
-                (desc) =>
-                  !desc.toLowerCase().startsWith('inställt') &&
-                  !desc.toLowerCase().startsWith('inställd')
-              );
+              const cancelReasons = uniqueDeviations.filter((desc) => {
+                const lower = desc.toLowerCase();
+                return (
+                  !lower.startsWith('inställt') &&
+                  !lower.startsWith('inställd') &&
+                  lower !== 'cancelled'
+                );
+              });
 
-              const trainTypeMeta = getTrainTypeMeta(train);
+              const trainTypeMeta = getTrainTypeMeta(train, language);
               const identString = train.trainIdent || train.trainNumber;
               const includeTypeLabel =
                 trainTypeMeta.category !== 'generic' &&
                 !identString.toLowerCase().includes(trainTypeMeta.label.split(' ')[0].toLowerCase());
 
               const trackVoiceOverText =
-                train.track && train.track !== '-' ? `spår ${train.track}` : 'spår ej angivet';
+                train.track && train.track !== '-' ? t.srTrack(train.track) : t.srTrackUnassigned;
 
               // Natural, cohesive VoiceOver sentence
               const accessibleVoiceOverText = [
-                `${isDeparture ? 'Avgång' : 'Ankomst'} klockan ${advertisedTime}`,
-                hasDelay ? `ny beräknad tid klockan ${estimatedTime}, plus ${train.delayMinutes} minuter` : '',
-                `${isDeparture ? 'till ' : 'från '}${locationNames}`,
-                viaNames ? `via ${viaNames}` : '',
+                isDeparture ? t.srDepartureAt(advertisedTime) : t.srArrivalAt(advertisedTime),
+                hasDelay ? t.srNewEstimatedTime(estimatedTime, train.delayMinutes) : '',
+                isDeparture ? t.srToPrefix(locationNames) : t.srFromPrefix(locationNames),
+                viaNames ? t.srViaPrefix(viaNames) : '',
                 trackVoiceOverText,
                 includeTypeLabel ? `${trainTypeMeta.label}, ${identString}` : trainDisplayLabel,
-                isCancelled ? `Inställd${cancelReasons.length > 0 ? `. ${cancelReasons.join('. ')}` : ''}` : '',
+                isCancelled
+                  ? `${t.srCancelled}${cancelReasons.length > 0 ? `. ${cancelReasons.join('. ')}` : ''}`
+                  : '',
                 isTrackChanged && !isCancelled
-                  ? `Spårändrat${train.originalTrack ? `, tidigare spår ${train.originalTrack}` : ''}`
+                  ? `${t.srTrackChanged}${train.originalTrack ? t.srPreviousTrack(train.originalTrack) : ''}`
                   : '',
                 ...preliminaryNotices,
                 ...regularDeviations,
-                'Aktivera för att visa alla stationer tåget passerar.',
+                t.srActivateForRoute,
               ]
                 .filter(Boolean)
                 .join('. ');
@@ -280,7 +291,7 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
                       {/* Row 3: Track (left) + Train operator & number (right) */}
                       <div className="flex items-baseline justify-between gap-3 pt-0.5 text-sm sm:text-[15px] leading-snug">
                         <span className="text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                          <span>Spår: </span>
+                          <span>{t.trackPrefix}</span>
                           {isTrackChanged &&
                           !isCancelled &&
                           train.originalTrack &&
@@ -310,12 +321,12 @@ export const ThreeColumnBoard: React.FC<ThreeColumnBoardProps> = ({
                             <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                             <div>
                               <strong className="font-bold text-rose-700 dark:text-rose-300 block">
-                                INSTÄLLD {isDeparture ? 'AVGÅNG' : 'ANKOMST'}
+                                {isDeparture ? t.cancelledDeparture : t.cancelledArrival}
                               </strong>
                               <span className="text-xs text-rose-800 dark:text-rose-200/90 block mt-0.5">
                                 {cancelReasons.length > 0
                                   ? cancelReasons.join('. ')
-                                  : 'Resande hänvisas till nästa avgång eller operatörens kundtjänst.'}
+                                  : t.cancelledFallbackReason}
                               </span>
                             </div>
                           </div>

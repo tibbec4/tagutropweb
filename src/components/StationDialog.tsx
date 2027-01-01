@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Station } from '../types/railway';
 import { Search, Check, MapPin, X, Clock } from 'lucide-react';
 import { handleDialogTabTrap } from '../utils/focusTrap';
+import { Language, getTranslations } from '../utils/i18n';
 
 interface StationDialogProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface StationDialogProps {
   onSelectStation: (station: Station) => void;
   recentStations?: Station[];
   onClearRecentStations?: () => void;
+  language: Language;
 }
 
 export const StationDialog: React.FC<StationDialogProps> = ({
@@ -21,7 +23,9 @@ export const StationDialog: React.FC<StationDialogProps> = ({
   onSelectStation,
   recentStations = [],
   onClearRecentStations,
+  language,
 }) => {
+  const t = getTranslations(language);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState<number>(-1);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -161,12 +165,12 @@ export const StationDialog: React.FC<StationDialogProps> = ({
               id="station-dialog-title"
               className="text-lg font-bold text-slate-900 dark:text-white tracking-tight"
             >
-              {selectedStation ? 'Byt station' : 'Välj station'}
+              {selectedStation ? t.changeStation : t.chooseStation}
             </h2>
           </div>
           {selectedStation && (
             <span className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
-              <span className="sr-only">Nuvarande station: </span>
+              <span className="sr-only">{t.currentStationSuffix.replace(/^, /, '')}: </span>
               {selectedStation.name}
             </span>
           )}
@@ -179,7 +183,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
               htmlFor="station-autocomplete-input"
               className="block text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2"
             >
-              Sök station
+              {t.searchStationLabel}
             </label>
             <div className="relative">
               <Search
@@ -203,7 +207,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
                   setActiveIndex(0);
                 }}
                 onKeyDown={handleInputKeyDown}
-                placeholder="Skriv stationsnamn (t.ex. Göteborg, Uppsala)..."
+                placeholder={t.searchStationPlaceholder}
                 className="w-full pl-10 pr-9 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400"
               />
               {query && (
@@ -214,7 +218,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
                     setActiveIndex(-1);
                     inputRef.current?.focus();
                   }}
-                  aria-label="Rensa sökfält"
+                  aria-label={t.clearSearchAria}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
@@ -225,9 +229,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
 
           {/* Screen-reader live status */}
           <div id="station-autocomplete-status" className="sr-only" aria-live="polite">
-            {suggestions.length === 0
-              ? 'Inga stationer matchar sökningen.'
-              : `${suggestions.length} stationer visas. Använd piltangenterna eller tryck på en station för att välja.`}
+            {t.stationAutocompleteStatus(suggestions.length)}
           </div>
 
           {/* Recently Visited Stations (shown when not actively filtering by search text) */}
@@ -239,7 +241,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
                   className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1.5"
                 >
                   <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Nyligen besökta stationer</span>
+                  <span>{t.recentStationsHeading}</span>
                 </h3>
                 {onClearRecentStations && (
                   <button
@@ -248,15 +250,15 @@ export const StationDialog: React.FC<StationDialogProps> = ({
                       onClearRecentStations();
                       inputRef.current?.focus();
                     }}
-                    aria-label="Rensa nyligen besökta stationer"
+                    aria-label={t.clearRecentAria}
                     className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer px-1.5 py-0.5 rounded focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none"
                   >
-                    Rensa
+                    {t.clearButton}
                   </button>
                 )}
               </div>
 
-              <ul className="flex flex-wrap gap-2 m-0 p-0 list-none" role="list" aria-label="Nyligen besökta stationer">
+              <ul className="flex flex-wrap gap-2 m-0 p-0 list-none" role="list" aria-label={t.recentStationsHeading}>
                 {recentStations.map((station) => {
                   const isCurrent = selectedStation
                     ? station.signature.toLowerCase() === selectedStation.signature.toLowerCase()
@@ -266,7 +268,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSelect(station)}
-                        aria-label={`${station.name}, signatur ${station.signature}${isCurrent ? ', nuvarande station' : ''}. Välj nyligen besökt station.`}
+                        aria-label={t.selectRecentStationAria(station.name, station.signature, isCurrent)}
                         className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-medium transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none ${
                           isCurrent
                             ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-400 dark:border-amber-400/50 text-amber-800 dark:text-amber-300 font-bold'
@@ -291,7 +293,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
           {/* Section label above station listbox */}
           <div className="flex items-center justify-between pt-0.5">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {query.trim() ? `Sökresultat (${suggestions.length})` : 'Knutpunkter & stationer'}
+              {query.trim() ? t.searchResultsLabel(suggestions.length) : t.hubsAndStationsLabel}
             </span>
           </div>
 
@@ -300,12 +302,12 @@ export const StationDialog: React.FC<StationDialogProps> = ({
             ref={listRef}
             id="station-autocomplete-listbox"
             role="listbox"
-            aria-label="Föreslagna stationer"
+            aria-label={t.suggestedStationsAria}
             className="flex-1 min-h-[160px] max-h-60 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800/70 bg-slate-50 dark:bg-slate-900/50 p-0 m-0 list-none"
           >
             {suggestions.length === 0 ? (
               <li role="none" className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-                Ingen station hittades för &ldquo;{query}&rdquo;
+                {t.noStationFoundFor(query)}
               </li>
             ) : (
               suggestions.map((station, idx) => {
@@ -326,7 +328,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
                       role="option"
                       aria-selected={isActive}
                       onClick={() => handleSelect(station)}
-                      aria-label={`${station.name}, signatur ${station.signature}${isSelected ? ', nuvarande station' : ''}`}
+                      aria-label={t.stationOptionAria(station.name, station.signature, isSelected)}
                       className={`w-full px-4 py-3 text-left flex items-center justify-between text-sm transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-inset focus:outline-none ${
                         isActive
                           ? 'bg-amber-100 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 font-semibold'
@@ -359,7 +361,7 @@ export const StationDialog: React.FC<StationDialogProps> = ({
             onClick={onClose}
             className="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white text-sm font-semibold border border-slate-300 dark:border-slate-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
           >
-            Avbryt
+            {t.cancelButton}
           </button>
         </div>
       </div>

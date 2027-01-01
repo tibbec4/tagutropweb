@@ -17,7 +17,11 @@ export interface TrainTypeMeta {
   label: string;
 }
 
-export function getTrainTypeMeta(train: TrainAnnouncement): TrainTypeMeta {
+export function getTrainTypeMeta(
+  train: TrainAnnouncement,
+  language: 'sv' | 'en' = 'sv'
+): TrainTypeMeta {
+  const isEn = language === 'en';
   const combined = [
     train.productName,
     train.operator,
@@ -30,16 +34,17 @@ export function getTrainTypeMeta(train: TrainAnnouncement): TrainTypeMeta {
 
   if (
     combined.includes('ersättningsbuss') ||
-    combined.includes('buss')
+    combined.includes('buss') ||
+    combined.includes('replacement bus')
   ) {
-    return { category: 'bus', label: 'Ersättningsbuss' };
+    return { category: 'bus', label: isEn ? 'Replacement bus' : 'Ersättningsbuss' };
   }
 
   if (
     combined.includes('nattåg') ||
     combined.includes('night')
   ) {
-    return { category: 'night', label: 'Nattåg' };
+    return { category: 'night', label: isEn ? 'Night train' : 'Nattåg' };
   }
 
   if (
@@ -47,7 +52,7 @@ export function getTrainTypeMeta(train: TrainAnnouncement): TrainTypeMeta {
     combined.includes('a-train') ||
     combined.includes('flygtåg')
   ) {
-    return { category: 'airport-express', label: 'Flygtåg' };
+    return { category: 'airport-express', label: isEn ? 'Airport express' : 'Flygtåg' };
   }
 
   if (
@@ -57,7 +62,7 @@ export function getTrainTypeMeta(train: TrainAnnouncement): TrainTypeMeta {
     combined.includes('mtrx') ||
     combined.includes('snabbgående')
   ) {
-    return { category: 'high-speed', label: 'Snabbtåg' };
+    return { category: 'high-speed', label: isEn ? 'High-speed train' : 'Snabbtåg' };
   }
 
   if (
@@ -67,7 +72,7 @@ export function getTrainTypeMeta(train: TrainAnnouncement): TrainTypeMeta {
     combined.includes('lokaltåg') ||
     combined.includes('sl ')
   ) {
-    return { category: 'commuter', label: 'Pendeltåg' };
+    return { category: 'commuter', label: isEn ? 'Commuter train' : 'Pendeltåg' };
   }
 
   if (
@@ -77,7 +82,7 @@ export function getTrainTypeMeta(train: TrainAnnouncement): TrainTypeMeta {
     combined.includes('vy ') ||
     combined.includes('tågab')
   ) {
-    return { category: 'intercity', label: 'Fjärrtåg / InterCity' };
+    return { category: 'intercity', label: isEn ? 'Long-distance / InterCity' : 'Fjärrtåg / InterCity' };
   }
 
   if (
@@ -93,10 +98,10 @@ export function getTrainTypeMeta(train: TrainAnnouncement): TrainTypeMeta {
     combined.includes('upptåget') ||
     combined.includes('tiotåg')
   ) {
-    return { category: 'regional', label: 'Regionaltåg' };
+    return { category: 'regional', label: isEn ? 'Regional train' : 'Regionaltåg' };
   }
 
-  return { category: 'generic', label: 'Tåg' };
+  return { category: 'generic', label: isEn ? 'Train' : 'Tåg' };
 }
 
 interface TrainTypeIconProps {

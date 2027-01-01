@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Station } from '../types/railway';
 import { Filter, Search, X } from 'lucide-react';
 import { handleDialogTabTrap } from '../utils/focusTrap';
+import { Language, getTranslations } from '../utils/i18n';
 
 interface FilterDialogProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ interface FilterDialogProps {
   stations: Station[];
   selectedSignatures: string[];
   onConfirm: (selectedSignatures: string[]) => void;
+  language: Language;
 }
 
 export const FilterDialog: React.FC<FilterDialogProps> = ({
@@ -17,7 +19,9 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
   stations,
   selectedSignatures,
   onConfirm,
+  language,
 }) => {
+  const t = getTranslations(language);
   const [draftSelected, setDraftSelected] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [actionStatus, setActionStatus] = useState('');
@@ -76,7 +80,7 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
 
   const handleClear = () => {
     setDraftSelected(new Set());
-    setActionStatus('Alla valda stationer rensades.');
+    setActionStatus(t.clearedAllStationsStatus);
     searchInputRef.current?.focus();
   };
 
@@ -117,17 +121,17 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
                 id="filter-dialog-title"
                 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight"
               >
-                Filter
+                {t.filterLegend}
               </h2>
               <p id="filter-dialog-description" className="text-xs text-slate-500 dark:text-slate-400">
-                Visa avgångar som passerar någon av valda stationer ({draftSelected.size} valda)
+                {t.filterDialogDesc(draftSelected.size)}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Stäng filterdialog"
+            aria-label={t.closeFilterDialogAria}
             className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none"
           >
             <X className="w-5 h-5" aria-hidden="true" />
@@ -137,7 +141,7 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
         {/* Search bar for easy navigation among all stations */}
         <div className="px-5 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-950">
           <label htmlFor="filter-station-search" className="sr-only">
-            Sök bland alla stationer
+            {t.searchAllStationsSr}
           </label>
           <div className="relative">
             <Search
@@ -153,7 +157,7 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
                 setActionStatus('');
                 setSearchQuery(e.target.value);
               }}
-              placeholder="Sök station i listan..."
+              placeholder={t.searchInListPlaceholder}
               aria-describedby="filter-station-count"
               className="w-full pl-10 pr-9 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400"
             />
@@ -165,7 +169,7 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
                   setSearchQuery('');
                   searchInputRef.current?.focus();
                 }}
-                aria-label="Rensa sökfält"
+                aria-label={t.clearSearchAria}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
@@ -173,8 +177,7 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
             )}
           </div>
           <div id="filter-station-count" className="sr-only" aria-live="polite">
-            {actionStatus ? `${actionStatus} ` : ''}
-            {filteredStations.length} stationer visas. {draftSelected.size} valda.
+            {t.filterCountLive(actionStatus, filteredStations.length, draftSelected.size)}
           </div>
         </div>
 
@@ -182,11 +185,11 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
         <div className="flex-1 overflow-y-auto px-3 py-2">
           {filteredStations.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              Ingen station matchar &ldquo;{searchQuery}&rdquo;
+              {t.noStationMatches(searchQuery)}
             </p>
           ) : (
             <ul
-              aria-label="Alla stationer"
+              aria-label={t.allStationsAria}
               className="divide-y divide-slate-200 dark:divide-slate-800/60 m-0 p-0 list-none"
             >
               {filteredStations.map((station) => {
@@ -233,7 +236,7 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
             disabled={draftSelected.size === 0}
             className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white text-sm font-semibold border border-slate-300 dark:border-slate-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none"
           >
-            Rensa
+            {t.clearButton}
           </button>
 
           <div className="flex items-center gap-2.5">
@@ -242,14 +245,14 @@ export const FilterDialog: React.FC<FilterDialogProps> = ({
               onClick={onClose}
               className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white text-sm font-semibold border border-slate-300 dark:border-slate-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus:outline-none"
             >
-              Avbryt
+              {t.cancelButton}
             </button>
             <button
               type="button"
               onClick={handleConfirm}
               className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-bold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
             >
-              Ok
+              {t.okButton}
             </button>
           </div>
         </div>

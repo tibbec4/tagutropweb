@@ -13,13 +13,17 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script>
-      // Apply saved theme immediately (default dark) to prevent flash of wrong theme
+      // Apply saved theme and language immediately to prevent flash
       try {
         var savedTheme = localStorage.getItem('tv_theme');
         if (savedTheme === 'light') {
           document.documentElement.classList.remove('dark');
         } else {
           document.documentElement.classList.add('dark');
+        }
+        var savedLang = localStorage.getItem('tv_language');
+        if (savedLang === 'en' || savedLang === 'sv') {
+          document.documentElement.lang = savedLang;
         }
       } catch (e) {}
       // Ignore Vite HMR WebSocket connection failures in AI Studio preview iframe

@@ -1,26 +1,31 @@
 import React from 'react';
 import { Station, StationTrafficStatus } from '../types/railway';
 import { MapPin, CheckCircle2, AlertTriangle, Clock, Loader2 } from 'lucide-react';
+import { Language, getTranslations } from '../utils/i18n';
 
 interface StationHeaderProps {
   station: Station;
   trafficStatus?: StationTrafficStatus | null;
   isLoading?: boolean;
+  language: Language;
 }
 
 export const StationHeader: React.FC<StationHeaderProps> = ({
   station,
   trafficStatus,
   isLoading = false,
+  language,
 }) => {
+  const t = getTranslations(language);
+
   const renderStatusContent = () => {
     if (!trafficStatus) {
       if (!isLoading) return null;
       return (
         <p className="flex items-center justify-end gap-1.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-snug">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-          <span className="sr-only">Trafikstatus: </span>
-          <span className="whitespace-nowrap">Läser trafikstatus...</span>
+          <span className="sr-only">{t.trafficStatusSrPrefix}</span>
+          <span className="whitespace-nowrap">{t.loadingTrafficStatus}</span>
         </p>
       );
     }
@@ -55,7 +60,7 @@ export const StationHeader: React.FC<StationHeaderProps> = ({
     return (
       <p className="flex items-center justify-end gap-1.5 text-xs sm:text-sm leading-snug min-w-0 text-right">
         <IconComponent className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${iconColorClass}`} aria-hidden="true" />
-        <span className="sr-only">Trafikstatus: </span>
+        <span className="sr-only">{t.trafficStatusSrPrefix}</span>
         <span className={`font-medium shrink-0 whitespace-nowrap ${labelColorClass}`}>
           {trafficStatus.label}
         </span>
@@ -90,7 +95,7 @@ export const StationHeader: React.FC<StationHeaderProps> = ({
         </h2>
         {station.shortName && station.shortName !== station.name && (
           <span className="text-sm text-slate-500 dark:text-slate-400 font-normal shrink-0">
-            <span className="sr-only">Signatur {station.shortName}</span>
+            <span className="sr-only">{t.signatureSr(station.shortName)}</span>
             <span aria-hidden="true">({station.shortName})</span>
           </span>
         )}

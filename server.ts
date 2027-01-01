@@ -28,12 +28,26 @@ app.all('/api/*', async (req: Request, res: Response) => {
     const host = req.get('host') || `localhost:${PORT}`;
     const fullUrl = `${protocol}://${host}${req.originalUrl}`;
 
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+    const forwardHeaders = new Headers();
+    Object.entries(req.headers).forEach(([k, v]) => {
+      if (hasBody && k.toLowerCase() === 'content-length') return;
+      if (Array.isArray(v)) {
+        v.forEach((val) => forwardHeaders.append(k, val));
+      } else if (typeof v === 'string') {
+        forwardHeaders.set(k, v);
+      }
+    });
     const webRequest = new globalThis.Request(fullUrl, {
       method: req.method,
-      headers: req.headers as Record<string, string>,
+      headers: forwardHeaders,
+      body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
     });
 
-    const webResponse = await handleApiRequest(webRequest, process.env.TRAFIKVERKET_API_KEY);
+    const webResponse = await handleApiRequest(webRequest, {
+      trafikverketApiKey: process.env.TRAFIKVERKET_API_KEY,
+      googleTranslateApiKey: process.env.GOOGLE_TRANSLATE_API_KEY,
+    });
 
     res.status(webResponse.status);
     webResponse.headers.forEach((value, key) => {

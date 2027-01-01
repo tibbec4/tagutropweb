@@ -1,17 +1,22 @@
 import React from 'react';
 import { Menu } from 'lucide-react';
+import { Language, getTranslations } from '../utils/i18n';
 
 interface HeaderProps {
   onOpenMenu: () => void;
   isMenuOpen: boolean;
   menuButtonRef?: React.Ref<HTMLButtonElement>;
+  language: Language;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onOpenMenu,
   isMenuOpen,
   menuButtonRef,
+  language,
 }) => {
+  const t = getTranslations(language);
+
   return (
     <header
       role="banner"
@@ -19,7 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
     >
       {/* Zone 1: Wordmark */}
       <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-        Talande tågtavla
+        {t.appTitle}
       </h1>
 
       {/* Zone 3: Three dashes menu action */}
@@ -27,7 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
         ref={menuButtonRef}
         type="button"
         onClick={onOpenMenu}
-        aria-label={isMenuOpen ? 'Meny öppen' : 'Öppna meny med stationsval och inställningar'}
+        aria-label={isMenuOpen ? t.menuOpenAria : t.openMenuAria}
         aria-expanded={isMenuOpen}
         aria-controls="slideover-menu"
         aria-haspopup="dialog"

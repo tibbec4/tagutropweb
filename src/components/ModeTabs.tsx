@@ -1,15 +1,19 @@
 import React, { useRef } from 'react';
+import { Language, getTranslations } from '../utils/i18n';
 
 interface ModeTabsProps {
   activityType: 'Avgang' | 'Ankomst';
   onSelectType: (type: 'Avgang' | 'Ankomst') => void;
   count: number;
+  language: Language;
 }
 
 export const ModeTabs: React.FC<ModeTabsProps> = ({
   activityType,
   onSelectType,
+  language,
 }) => {
+  const t = getTranslations(language);
   const avgangRef = useRef<HTMLButtonElement>(null);
   const ankomstRef = useRef<HTMLButtonElement>(null);
 
@@ -31,10 +35,10 @@ export const ModeTabs: React.FC<ModeTabsProps> = ({
   };
 
   return (
-    <section aria-label="Trafikslag" className="shrink-0 w-full px-4 sm:px-8 pt-4 pb-2">
+    <section aria-label={t.modeSectionAria} className="shrink-0 w-full px-4 sm:px-8 pt-4 pb-2">
       <div
         role="tablist"
-        aria-label="Välj mellan avgångar och ankomster"
+        aria-label={t.modeTablistAria}
         className="inline-flex items-center p-1 bg-slate-200/80 dark:bg-slate-900 border border-slate-300/80 dark:border-slate-800 rounded-xl transition-colors"
       >
         <button
@@ -53,7 +57,7 @@ export const ModeTabs: React.FC<ModeTabsProps> = ({
               : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-800/60'
           }`}
         >
-          Avgångar
+          {t.departures}
         </button>
         <button
           ref={ankomstRef}
@@ -71,7 +75,7 @@ export const ModeTabs: React.FC<ModeTabsProps> = ({
               : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-800/60'
           }`}
         >
-          Ankomster
+          {t.arrivals}
         </button>
       </div>
     </section>

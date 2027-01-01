@@ -1,4 +1,5 @@
 import { TrainStop } from '../types/railway';
+import { Language, getTimeLocale } from './i18n';
 
 export type TrainPositionState =
   | 'not_departed'
@@ -13,11 +14,11 @@ export interface TrainPositionInfo {
   fromStop?: TrainStop;
   currentStop?: TrainStop;
   nextStop?: TrainStop;
-  targetTime?: string; // ISO time for next arrival or origin departure
-  departedTime?: string; // ISO time when train departed fromStop or arrived at current/dest
-  minutesToNext?: number | null; // Rounded minutes until targetTime (negative if overdue)
-  diffMs?: number | null; // Raw ms until targetTime
-  progressRatio?: number; // 0..1 progress along current segment (for in_transit)
+  targetTime?: string;
+  departedTime?: string;
+  minutesToNext?: number | null;
+  diffMs?: number | null;
+  progressRatio?: number;
   interpolatedCoords?: { latitude: number; longitude: number };
   headline: string;
   detail: string;
@@ -25,10 +26,10 @@ export interface TrainPositionInfo {
   isDelayed?: boolean;
 }
 
-export function formatShortSwedishTime(isoString?: string): string {
+export function formatShortSwedishTime(isoString?: string, language: Language = 'sv'): string {
   if (!isoString) return '–';
   try {
-    return new Date(isoString).toLocaleTimeString('sv-SE', {
+    return new Date(isoString).toLocaleTimeString(getTimeLocale(language), {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -37,28 +38,29 @@ export function formatShortSwedishTime(isoString?: string): string {
   }
 }
 
-export function formatDurationSwedish(diffMs: number): string {
+export function formatDuration(diffMs: number, language: Language = 'sv'): string {
+  const isEn = language === 'en';
   if (diffMs < -2 * 60_000) {
-    return 'beräknad tid passerad';
+    return isEn ? 'estimated time passed' : 'beräknad tid passerad';
   }
   if (diffMs <= 0) {
-    return 'beräknas framme nu';
+    return isEn ? 'due now' : 'beräknas framme nu';
   }
   if (diffMs < 60_000) {
-    return 'mindre än 1 min';
+    return isEn ? 'less than 1 min' : 'mindre än 1 min';
   }
 
   const totalMinutes = Math.round(diffMs / 60_000);
   if (totalMinutes < 60) {
-    return `om ${totalMinutes} min`;
+    return isEn ? `in ${totalMinutes} min` : `om ${totalMinutes} min`;
   }
 
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
   if (mins === 0) {
-    return `om ${hours} tim`;
+    return isEn ? `in ${hours} hr` : `om ${hours} tim`;
   }
-  return `om ${hours} tim ${mins} min`;
+  return isEn ? `in ${hours} hr ${mins} min` : `om ${hours} tim ${mins} min`;
 }
 
 function getEffectiveArrival(stop: TrainStop): string | undefined {
@@ -87,7 +89,6 @@ function interpolateSegment(
     return undefined;
   }
 
-  // Clamp slightly inside endpoints so the marker visibly sits between the two stations
   const clamped = Math.max(0.1, Math.min(0.9, ratio));
   return {
     latitude: from.latitude + (to.latitude - from.latitude) * clamped,
@@ -97,14 +98,19 @@ function interpolateSegment(
 
 export function computeTrainPosition(
   stops: TrainStop[],
-  nowMs: number
+  nowMs: number,
+  language: Language = 'sv'
 ): TrainPositionInfo {
+  const isEn = language === 'en';
+
   if (!stops || stops.length === 0) {
     return {
       state: 'unknown',
-      headline: 'Position okänd',
-      detail: 'Ingen körvägsdata tillgänglig för tåget.',
-      voiceOverSummary: 'Tågets position är okänd.',
+      headline: isEn ? 'Position unknown' : 'Position okänd',
+      detail: isEn
+        ? 'No route data available for this train.'
+        : 'Ingen körvägsdata tillgänglig för tåget.',
+      voiceOverSummary: isEn ? 'Train position is unknown.' : 'Tågets position är okänd.',
     };
   }
 
@@ -112,13 +118,16 @@ export function computeTrainPosition(
   if (activeStops.length === 0) {
     return {
       state: 'canceled',
-      headline: 'Inställt tåg',
-      detail: 'Samtliga uppehåll på sträckan är inställda.',
-      voiceOverSummary: 'Tåget är inställt på hela sträckan.',
+      headline: isEn ? 'Cancelled train' : 'Inställt tåg',
+      detail: isEn
+        ? 'All stops along the route are cancelled.'
+        : 'Samtliga uppehåll på sträckan är inställda.',
+      voiceOverSummary: isEn
+        ? 'The train is cancelled for the entire journey.'
+        : 'Tåget är inställt på hela sträckan.',
     };
   }
 
-  // Find the furthest stop along the route with recorded actual arrival or departure
   let lastActualIdx = -1;
   for (let i = activeStops.length - 1; i >= 0; i--) {
     if (activeStops[i].actualDeparture || activeStops[i].actualArrival) {
@@ -138,22 +147,22 @@ export function computeTrainPosition(
         Date.parse(targetTime) - Date.parse(scheduledTime) >= 60_000
     );
 
-    const formattedTarget = formatShortSwedishTime(targetTime);
+    const formattedTarget = formatShortSwedishTime(targetTime, language);
     const diffMs = targetTime ? Date.parse(targetTime) - nowMs : null;
 
-    let detail = `Avgår från ${origin.name}`;
+    let detail = isEn ? `Departs from ${origin.name}` : `Avgår från ${origin.name}`;
     if (formattedTarget !== '–') {
-      detail += ` kl ${formattedTarget}`;
+      detail += isEn ? ` at ${formattedTarget}` : ` kl ${formattedTarget}`;
       if (diffMs !== null) {
         if (diffMs > 0) {
-          detail += ` · ${formatDurationSwedish(diffMs)}`;
+          detail += ` · ${formatDuration(diffMs, language)}`;
         } else {
-          detail += ' · inväntar avgång';
+          detail += isEn ? ' · awaiting departure' : ' · inväntar avgång';
         }
       }
     }
 
-    const headline = 'Tåget har inte avgått ännu';
+    const headline = isEn ? 'Train has not departed yet' : 'Tåget har inte avgått ännu';
     const voiceOverSummary = `${headline}. ${detail.replace(' · ', ', ')}.`;
 
     return {
@@ -175,10 +184,16 @@ export function computeTrainPosition(
   // 2. Train has arrived at final destination
   if (isFinalDestination) {
     const arrivedAt = lastStop.actualArrival || lastStop.actualDeparture;
-    const formattedArr = formatShortSwedishTime(arrivedAt);
-    const headline = `Framme vid ${lastStop.name}`;
+    const formattedArr = formatShortSwedishTime(arrivedAt, language);
+    const headline = isEn ? `Arrived at ${lastStop.name}` : `Framme vid ${lastStop.name}`;
     const detail =
-      formattedArr !== '–' ? `Ankom kl ${formattedArr}` : 'Slutstation nådd';
+      formattedArr !== '–'
+        ? isEn
+          ? `Arrived at ${formattedArr}`
+          : `Ankom kl ${formattedArr}`
+        : isEn
+        ? 'Final destination reached'
+        : 'Slutstation nådd';
 
     return {
       state: 'arrived',
@@ -199,25 +214,27 @@ export function computeTrainPosition(
       Date.parse(nextTargetTime) - Date.parse(nextScheduledTime) >= 60_000
   );
   const diffMs = nextTargetTime ? Date.parse(nextTargetTime) - nowMs : null;
-  const formattedNextTime = formatShortSwedishTime(nextTargetTime);
+  const formattedNextTime = formatShortSwedishTime(nextTargetTime, language);
 
   // 3. Train has arrived at an intermediate station and hasn't departed yet
   if (lastStop.actualArrival && !lastStop.actualDeparture) {
     const depTime = getEffectiveDeparture(lastStop);
-    const formattedDep = formatShortSwedishTime(depTime);
-    const headline = `Står vid ${lastStop.name}`;
+    const formattedDep = formatShortSwedishTime(depTime, language);
+    const headline = isEn ? `Stopped at ${lastStop.name}` : `Står vid ${lastStop.name}`;
 
     const detailParts: string[] = [];
     if (formattedDep !== '–') {
-      detailParts.push(`Avgång kl ${formattedDep}`);
+      detailParts.push(isEn ? `Departure at ${formattedDep}` : `Avgång kl ${formattedDep}`);
     }
     if (formattedNextTime !== '–' && diffMs !== null) {
-      const durationText = formatDurationSwedish(diffMs);
+      const durationText = formatDuration(diffMs, language);
       detailParts.push(
-        `Nästa: ${nextStop.name} kl ${formattedNextTime} (${durationText})`
+        isEn
+          ? `Next: ${nextStop.name} at ${formattedNextTime} (${durationText})`
+          : `Nästa: ${nextStop.name} kl ${formattedNextTime} (${durationText})`
       );
     } else {
-      detailParts.push(`Nästa: ${nextStop.name}`);
+      detailParts.push(isEn ? `Next: ${nextStop.name}` : `Nästa: ${nextStop.name}`);
     }
     const detail = detailParts.join(' · ');
 
@@ -238,7 +255,7 @@ export function computeTrainPosition(
 
   // 4. Train is currently IN TRANSIT between lastStop and nextStop
   const departedTime = lastStop.actualDeparture || lastStop.actualArrival;
-  const formattedDeparted = formatShortSwedishTime(departedTime);
+  const formattedDeparted = formatShortSwedishTime(departedTime, language);
   const depMs = departedTime ? Date.parse(departedTime) : null;
   const etaMs = nextTargetTime ? Date.parse(nextTargetTime) : null;
 
@@ -247,21 +264,33 @@ export function computeTrainPosition(
     progressRatio = Math.max(0.05, Math.min(0.95, (nowMs - depMs) / (etaMs - depMs)));
   }
 
-  const headline = `Mellan ${lastStop.name} och ${nextStop.name}`;
+  const headline = isEn
+    ? `Between ${lastStop.name} and ${nextStop.name}`
+    : `Mellan ${lastStop.name} och ${nextStop.name}`;
   const detailParts: string[] = [];
   if (diffMs !== null && formattedNextTime !== '–') {
-    const durationText = formatDurationSwedish(diffMs);
+    const durationText = formatDuration(diffMs, language);
     detailParts.push(
-      `Tid till ${nextStop.name}: ${durationText} (kl ${formattedNextTime})`
+      isEn
+        ? `Time to ${nextStop.name}: ${durationText} (at ${formattedNextTime})`
+        : `Tid till ${nextStop.name}: ${durationText} (kl ${formattedNextTime})`
     );
   } else if (formattedNextTime !== '–') {
-    detailParts.push(`Beräknas till ${nextStop.name} kl ${formattedNextTime}`);
+    detailParts.push(
+      isEn
+        ? `Estimated at ${nextStop.name} at ${formattedNextTime}`
+        : `Beräknas till ${nextStop.name} kl ${formattedNextTime}`
+    );
   } else {
-    detailParts.push(`På väg mot ${nextStop.name}`);
+    detailParts.push(isEn ? `Heading towards ${nextStop.name}` : `På väg mot ${nextStop.name}`);
   }
 
   if (formattedDeparted !== '–') {
-    detailParts.push(`Avgick ${lastStop.name} kl ${formattedDeparted}`);
+    detailParts.push(
+      isEn
+        ? `Departed ${lastStop.name} at ${formattedDeparted}`
+        : `Avgick ${lastStop.name} kl ${formattedDeparted}`
+    );
   }
 
   const detail = detailParts.join(' · ');

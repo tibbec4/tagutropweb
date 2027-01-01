@@ -13,12 +13,14 @@ import {
 import { handleDialogTabTrap } from '../utils/focusTrap';
 import { TrainRouteMap } from './TrainRouteMap';
 import { computeTrainPosition } from '../utils/trainPosition';
+import { Language, getTimeLocale, getTranslations } from '../utils/i18n';
 
 interface TrainRouteDialogProps {
   train: TrainAnnouncement | null;
   currentStationSignature: string;
   onClose: () => void;
   isDarkMode?: boolean;
+  language: Language;
 }
 
 export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
@@ -26,7 +28,10 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
   currentStationSignature,
   onClose,
   isDarkMode = true,
+  language,
 }) => {
+  const t = getTranslations(language);
+  const locale = getTimeLocale(language);
   const [stops, setStops] = useState<TrainStop[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +43,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
   const formatTime = (isoString?: string) => {
     if (!isoString) return '–';
     try {
-      return new Date(isoString).toLocaleTimeString('sv-SE', {
+      return new Date(isoString).toLocaleTimeString(locale, {
         hour: '2-digit',
         minute: '2-digit',
       });
@@ -126,7 +131,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
         .catch((err) => {
           console.error('Failed to fetch train route:', err);
           if (!cancelled && isInitial) {
-            setError('Kunde inte hämta tågets stationer just nu.');
+            setError(t.routeFetchError);
             setIsLoading(false);
           }
         });
@@ -146,8 +151,8 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
   }, [train, currentStationSignature]);
 
   const trainPosition = useMemo(
-    () => computeTrainPosition(stops, nowMs),
-    [stops, nowMs]
+    () => computeTrainPosition(stops, nowMs, language),
+    [stops, nowMs, language]
   );
 
   // Track which stop index is the furthest recorded actual stop (for subtle table hints)
@@ -210,18 +215,18 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
       : Clock;
 
     const eyebrowText = isInTransit
-      ? 'Tågets position'
+      ? t.posEyebrowInTransit
       : isAtStation
-      ? 'Står vid station'
+      ? t.posEyebrowAtStation
       : isArrived
-      ? 'Ankommet'
+      ? t.posEyebrowArrived
       : isCanceled
-      ? 'Inställt'
-      : 'Ej avgått';
+      ? t.posEyebrowCanceled
+      : t.posEyebrowNotDeparted;
 
     return (
       <section
-        aria-label="Var tåget befinner sig"
+        aria-label={t.posRegionAria}
         className={`rounded-xl border px-4 py-3.5 transition-colors ${containerClass}`}
       >
         <div className="flex items-start gap-3">
@@ -293,7 +298,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                 id="train-route-dialog-title"
                 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight truncate"
               >
-                {train.trainIdent || `Tåg ${train.trainNumber}`}
+                {train.trainIdent || t.trainFallbackPrefix(train.trainNumber)}
               </h2>
             </div>
             <p
@@ -311,7 +316,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            aria-label="Stäng dialogruta"
+            aria-label={t.routeDialogCloseAria}
             className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
           >
             <X className="w-5 h-5" aria-hidden="true" />
@@ -322,7 +327,11 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           <div className="sr-only" role="status" aria-live="polite">
             {!isLoading && !error && stops.length > 0
-              ? `Visar ${stops.length} stationer för ${train.trainIdent || `Tåg ${train.trainNumber}`}. ${trainPosition.voiceOverSummary}`
+              ? t.routeLoadedSr(
+                  stops.length,
+                  train.trainIdent || t.trainFallbackPrefix(train.trainNumber),
+                  trainPosition.voiceOverSummary
+                )
               : ''}
           </div>
           {isLoading ? (
@@ -332,7 +341,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
               className="py-12 flex flex-col items-center justify-center gap-3 text-slate-600 dark:text-slate-400"
             >
               <Loader2 className="w-6 h-6 text-amber-600 dark:text-amber-400 animate-spin" aria-hidden="true" />
-              <span className="text-sm">Hämtar stationer längs sträckan...</span>
+              <span className="text-sm">{t.routeLoadingText}</span>
             </div>
           ) : error ? (
             <div
@@ -347,7 +356,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
               role="status"
               className="py-10 text-center text-sm text-slate-600 dark:text-slate-400"
             >
-              Inga stationer hittades för detta tåg.
+              {t.routeNoStops}
             </div>
           ) : (
             <>
@@ -356,21 +365,21 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-900/30">
               <table className="w-full text-left border-collapse">
                 <caption className="sr-only">
-                  Stationer som {train.trainIdent || train.trainNumber} passerar med ankomst, avgång och spår
+                  {t.routeTableCaption(train.trainIdent || train.trainNumber)}
                 </caption>
                 <thead>
                   <tr className="bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                     <th scope="col" className="py-3 px-3 sm:px-4">
-                      Station
+                      {t.colStation}
                     </th>
                     <th scope="col" className="py-3 px-2.5 sm:px-4 whitespace-nowrap">
-                      Ankomst
+                      {t.colArrival}
                     </th>
                     <th scope="col" className="py-3 px-2.5 sm:px-4 whitespace-nowrap">
-                      Avgång
+                      {t.colDeparture}
                     </th>
                     <th scope="col" className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
-                      Spår
+                      {t.colTrack}
                     </th>
                   </tr>
                 </thead>
@@ -434,24 +443,24 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                               {stop.name}
                             </span>
                             {isCurrent && (
-                              <span className="sr-only"> (vald station)</span>
+                              <span className="sr-only">{t.srSelectedStation}</span>
                             )}
                             {isPassed && (
-                              <span className="sr-only"> (passerad)</span>
+                              <span className="sr-only">{t.srPassed}</span>
                             )}
                             {isAtThisStop && (
                               <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                                Här nu
+                                {t.badgeHereNow}
                               </span>
                             )}
                             {isNextStop && (
                               <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                                Nästa
+                                {t.badgeNext}
                               </span>
                             )}
                             {stop.canceled && (
                               <span className="text-xs font-bold text-rose-700 dark:text-rose-400">
-                                Inställd
+                                {t.badgeCancelled}
                               </span>
                             )}
                           </div>
@@ -460,12 +469,12 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                           {arrAdv === '–' ? (
                             <>
                               <span aria-hidden="true">–</span>
-                              <span className="sr-only">Ingen ankomst</span>
+                              <span className="sr-only">{t.srNoArrival}</span>
                             </>
                           ) : arrEst ? (
                             <div className="flex flex-col leading-tight">
                               <span className="sr-only">
-                                Ordinarie ankomst {arrAdv}, ny beräknad tid{' '}
+                                {t.srScheduledArrival(arrAdv)}
                               </span>
                               <span aria-hidden="true" className="line-through text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
                                 {arrAdv}
@@ -482,12 +491,12 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                           {depAdv === '–' ? (
                             <>
                               <span aria-hidden="true">–</span>
-                              <span className="sr-only">Ingen avgång</span>
+                              <span className="sr-only">{t.srNoDeparture}</span>
                             </>
                           ) : depEst ? (
                             <div className="flex flex-col leading-tight">
                               <span className="sr-only">
-                                Ordinarie avgång {depAdv}, ny beräknad tid{' '}
+                                {t.srScheduledDeparture(depAdv)}
                               </span>
                               <span aria-hidden="true" className="line-through text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
                                 {depAdv}
@@ -503,13 +512,13 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
                         <td className="py-3 px-3 sm:px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap">
                           {stop.track && stop.track !== '-' ? (
                             <span className="inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 text-slate-900 dark:text-slate-100">
-                              <span className="sr-only">Spår </span>
+                              <span className="sr-only">{t.colTrack} </span>
                               {stop.track}
                             </span>
                           ) : (
                             <span className="inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 text-slate-500 dark:text-slate-400">
                               <span aria-hidden="true">–</span>
-                              <span className="sr-only">Inget spår angivet</span>
+                              <span className="sr-only">{t.srNoTrackAssigned}</span>
                             </span>
                           )}
                         </td>
@@ -523,9 +532,10 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
               <TrainRouteMap
                 stops={stops}
                 currentStationSignature={currentStationSignature}
-                trainIdent={train.trainIdent || `Tåg ${train.trainNumber}`}
+                trainIdent={train.trainIdent || t.trainFallbackPrefix(train.trainNumber)}
                 isDarkMode={isDarkMode}
                 trainPosition={trainPosition}
+                language={language}
               />
             </>
           )}
@@ -538,7 +548,7 @@ export const TrainRouteDialog: React.FC<TrainRouteDialogProps> = ({
             onClick={onClose}
             className="px-5 py-2.5 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-sm font-semibold border border-slate-300 dark:border-slate-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 dark:focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950 focus:outline-none"
           >
-            Stäng
+            {t.closeButton}
           </button>
         </div>
       </div>

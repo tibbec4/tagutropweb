@@ -1,9 +1,10 @@
 /**
- * Swedish Speech Synthesis Utility for "Talande tågtavla"
+ * Bilingual Speech Synthesis Utility (Swedish & English)
  * Utilizes the browser standard Web Speech API (SpeechSynthesis)
  */
 
 import { TrainAnnouncement } from '../types/railway';
+import { Language, getTimeLocale } from './i18n';
 
 export interface SpeechSettings {
   enabled: boolean;
@@ -22,12 +23,16 @@ export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
 let currentUtterance: SpeechSynthesisUtterance | null = null;
 
 /**
- * Find the best available Swedish voice in the browser
+ * Find the best available voice in the browser for the selected language
  */
-export function getSwedishVoice(): SpeechSynthesisVoice | null {
+export function getVoiceForLanguage(language: Language): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !window.speechSynthesis) return null;
   const voices = window.speechSynthesis.getVoices();
-  // Match sv-SE or sv
+  if (language === 'en') {
+    const enGb = voices.find((v) => v.lang.toLowerCase().startsWith('en-gb'));
+    const enAny = voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+    return enGb || enAny || null;
+  }
   const svVoice = voices.find(
     (v) => v.lang.toLowerCase().startsWith('sv-se') || v.lang.toLowerCase().startsWith('sv')
   );
@@ -35,16 +40,18 @@ export function getSwedishVoice(): SpeechSynthesisVoice | null {
 }
 
 /**
- * Format a natural, professional Swedish spoken announcement
+ * Format a natural, professional spoken announcement in Swedish or English
  */
 export function formatTrainSpokenText(
   train: TrainAnnouncement,
   activityType: 'Avgang' | 'Ankomst',
-  stationName: string
+  _stationName: string,
+  language: Language = 'sv'
 ): string {
   const isDeparture = activityType === 'Avgang';
+  const locale = getTimeLocale(language);
   const time = train.advertisedTime
-    ? new Date(train.advertisedTime).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(train.advertisedTime).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
     : '';
 
   const targetName = isDeparture
@@ -53,62 +60,89 @@ export function formatTrainSpokenText(
 
   const trainLabel = train.trainIdent || train.operator;
 
-  // 1. Cancelled
+  if (language === 'en') {
+    if (train.canceled) {
+      const reason = train.deviations.length > 0 ? ` Reason: ${train.deviations[0].description}.` : '';
+      return `The ${time} ${isDeparture ? 'departure' : 'arrival'}, ${trainLabel} ${isDeparture ? 'to' : 'from'} ${targetName}, is cancelled.${reason}`;
+    }
+
+    if (train.trackChanged && train.delayMinutes > 0) {
+      const estimated = train.estimatedTime
+        ? new Date(train.estimatedTime).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+        : '';
+      const orig = train.originalTrack ? `, previously track ${train.originalTrack}` : '';
+      const devText = train.deviations.length > 0 ? ` ${train.deviations[0].description}.` : '';
+      return `Attention! Platform change and delay for ${trainLabel} ${isDeparture ? 'to' : 'from'} ${targetName}. New estimated time ${estimated}. The train ${isDeparture ? 'departs from' : 'arrives at'} track ${train.track}${orig}.${devText}`;
+    }
+
+    if (train.trackChanged) {
+      const orig = train.originalTrack ? `, previously track ${train.originalTrack}` : '';
+      return `Attention, platform change! ${trainLabel} ${isDeparture ? 'to' : 'from'} ${targetName}, scheduled at ${time}, now ${isDeparture ? 'departs from' : 'arrives at'} track ${train.track}${orig}.`;
+    }
+
+    if (train.delayMinutes > 0) {
+      const estimated = train.estimatedTime
+        ? new Date(train.estimatedTime).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+        : '';
+      const devText = train.deviations.length > 0 ? ` Reason: ${train.deviations[0].description}.` : '';
+      return `Delay for ${trainLabel} ${isDeparture ? 'to' : 'from'} ${targetName}. Scheduled at ${time}. New estimated time is ${estimated}, track ${train.track}.${devText}`;
+    }
+
+    return `${isDeparture ? 'Departure' : 'Arrival'} at ${time}. ${trainLabel} ${isDeparture ? 'to' : 'from'} ${targetName}. Track ${train.track}.`;
+  }
+
+  // Swedish (default)
   if (train.canceled) {
     const reason = train.deviations.length > 0 ? ` Orsak: ${train.deviations[0].description}.` : '';
     return `${isDeparture ? 'Avgången' : 'Ankomsten'} klockan ${time}, ${trainLabel} ${isDeparture ? 'till' : 'från'} ${targetName}, är tyvärr inställd.${reason}`;
   }
 
-  // 2. Track Changed + Delayed
   if (train.trackChanged && train.delayMinutes > 0) {
     const estimated = train.estimatedTime
-      ? new Date(train.estimatedTime).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
+      ? new Date(train.estimatedTime).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
       : '';
     const orig = train.originalTrack ? ` tidigare spår ${train.originalTrack}` : '';
     const devText = train.deviations.length > 0 ? ` ${train.deviations[0].description}.` : '';
     return `Observera! Spårändring och försening för ${trainLabel} ${isDeparture ? 'till' : 'från'} ${targetName}. Ny beräknad tid klockan ${estimated}. Tåget ${isDeparture ? 'avgår från' : 'ankommer till'} spår ${train.track},${orig}.${devText}`;
   }
 
-  // 3. Track Changed only
   if (train.trackChanged) {
     const orig = train.originalTrack ? ` tidigare spår ${train.originalTrack}` : '';
     return `Observera spårändring! ${trainLabel} ${isDeparture ? 'till' : 'från'} ${targetName}, ordinarie tid klockan ${time}, ${isDeparture ? 'avgår nu från' : 'ankommer nu till'} spår ${train.track},${orig}.`;
   }
 
-  // 4. Delayed only
   if (train.delayMinutes > 0) {
     const estimated = train.estimatedTime
-      ? new Date(train.estimatedTime).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
+      ? new Date(train.estimatedTime).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
       : '';
     const devText = train.deviations.length > 0 ? ` Orsak: ${train.deviations[0].description}.` : '';
     return `Försening för ${trainLabel} ${isDeparture ? 'till' : 'från'} ${targetName}. Ordinarie tid klockan ${time}. Ny beräknad tid är klockan ${estimated}, spår ${train.track}.${devText}`;
   }
 
-  // 5. On time
   return `${isDeparture ? 'Avgång' : 'Ankomst'} klockan ${time}. ${trainLabel} ${isDeparture ? 'till' : 'från'} ${targetName}. Spår ${train.track}.`;
 }
 
 /**
- * Speak text out loud in Swedish using browser speech synthesis
+ * Speak text out loud using browser speech synthesis
  */
 export function speakAnnouncement(
   text: string,
   settings: SpeechSettings = DEFAULT_SPEECH_SETTINGS,
-  onEnd?: () => void
+  onEnd?: () => void,
+  language: Language = 'sv'
 ): boolean {
   if (typeof window === 'undefined' || !window.speechSynthesis) return false;
   if (!settings.enabled) return false;
 
   try {
-    // Cancel previous utterance if speaking
     window.speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'sv-SE';
+    utterance.lang = language === 'en' ? 'en-GB' : 'sv-SE';
     utterance.rate = settings.rate;
     utterance.pitch = settings.pitch;
 
-    const voice = getSwedishVoice();
+    const voice = getVoiceForLanguage(language);
     if (voice) {
       utterance.voice = voice;
     }

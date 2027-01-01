@@ -12,6 +12,170 @@ import type {
   TrainRouteResponse,
   StationTrafficStatus,
 } from '../types/railway.ts';
+import { translateRailwayPhraseToEnglish } from '../data/railwayGlossary.ts';
+
+export interface ApiEnv {
+  trafikverketApiKey?: string;
+  googleTranslateApiKey?: string;
+}
+
+const MAX_TRANSLATION_CACHE_ENTRIES = 1000;
+const MAX_TRANSLATE_BATCH_SIZE = 50;
+const MAX_TRANSLATE_ITEM_LENGTH = 500;
+const MAX_TRANSLATE_TOTAL_CHARS = 4000;
+
+const translationCache = new Map<string, string>();
+
+function getCachedTranslation(key: string): string | undefined {
+  const value = translationCache.get(key);
+  if (value !== undefined) {
+    // Refresh insertion order for basic LRU eviction
+    translationCache.delete(key);
+    translationCache.set(key, value);
+  }
+  return value;
+}
+
+function setCachedTranslation(key: string, value: string): void {
+  if (translationCache.has(key)) {
+    translationCache.delete(key);
+  } else if (translationCache.size >= MAX_TRANSLATION_CACHE_ENTRIES) {
+    const oldestKey = translationCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      translationCache.delete(oldestKey);
+    }
+  }
+  translationCache.set(key, value);
+}
+
+/**
+ * Translate Swedish railway texts to English using:
+ * 1. Deterministic railway glossary & regex templates (free, instant)
+ * 2. Bounded in-memory cache (free, instant)
+ * 3. Google Cloud Translation API v2 via x-goog-api-key header (optional)
+ * Always falls back gracefully to original text if key is missing or API fails.
+ */
+async function translateTextsToEnglish(
+  texts: string[],
+  googleTranslateApiKey?: string
+): Promise<{ results: string[]; usedGoogleApi: boolean }> {
+  if (texts.length === 0) {
+    return { results: [], usedGoogleApi: false };
+  }
+
+  const results = new Array<string>(texts.length);
+  const pendingUnique = new Map<string, number[]>();
+
+  for (let i = 0; i < texts.length; i++) {
+    const raw = texts[i];
+    if (typeof raw !== 'string') {
+      results[i] = '';
+      continue;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed || /^[\d\s:.,/-]+$/.test(trimmed)) {
+      results[i] = raw;
+      continue;
+    }
+
+    const glossaryHit = translateRailwayPhraseToEnglish(trimmed);
+    if (glossaryHit.translated) {
+      results[i] = glossaryHit.text;
+      continue;
+    }
+
+    const cached = getCachedTranslation(trimmed);
+    if (cached !== undefined) {
+      results[i] = cached;
+      continue;
+    }
+
+    results[i] = raw;
+    if (trimmed.length <= MAX_TRANSLATE_ITEM_LENGTH) {
+      const indices = pendingUnique.get(trimmed) || [];
+      indices.push(i);
+      pendingUnique.set(trimmed, indices);
+    }
+  }
+
+  let usedGoogleApi = false;
+  const cleanKey = googleTranslateApiKey?.trim();
+  if (cleanKey && pendingUnique.size > 0) {
+    const uniqueTexts = Array.from(pendingUnique.keys());
+    const batches: string[][] = [];
+    let currentBatch: string[] = [];
+    let currentChars = 0;
+
+    for (const item of uniqueTexts) {
+      if (
+        currentBatch.length >= MAX_TRANSLATE_BATCH_SIZE ||
+        (currentBatch.length > 0 && currentChars + item.length > MAX_TRANSLATE_TOTAL_CHARS)
+      ) {
+        batches.push(currentBatch);
+        currentBatch = [];
+        currentChars = 0;
+      }
+      if (currentChars + item.length <= MAX_TRANSLATE_TOTAL_CHARS) {
+        currentBatch.push(item);
+        currentChars += item.length;
+      }
+    }
+    if (currentBatch.length > 0) {
+      batches.push(currentBatch);
+    }
+
+    // Cap upstream calls per request so Cloudflare Workers stay well inside subrequest limits
+    const cappedBatches = batches.slice(0, 3);
+    for (const batch of cappedBatches) {
+      try {
+        const resp = await fetch('https://translation.googleapis.com/language/translate/v2', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'x-goog-api-key': cleanKey,
+          },
+          body: JSON.stringify({
+            q: batch,
+            source: 'sv',
+            target: 'en',
+            format: 'text',
+          }),
+        });
+
+        if (!resp.ok) {
+          console.warn(`[Google Translate API] HTTP ${resp.status}`);
+          continue;
+        }
+
+        const data = (await resp.json()) as {
+          data?: { translations?: Array<{ translatedText?: string }> };
+        };
+        const translations = data?.data?.translations;
+        if (!Array.isArray(translations)) continue;
+
+        usedGoogleApi = true;
+        for (let j = 0; j < batch.length; j++) {
+          const original = batch[j];
+          const translated = translations[j]?.translatedText;
+          if (typeof translated === 'string' && translated.trim()) {
+            const cleanTranslated = translated.trim();
+            setCachedTranslation(original, cleanTranslated);
+            const targetIndices = pendingUnique.get(original);
+            if (targetIndices) {
+              for (const idx of targetIndices) {
+                results[idx] = cleanTranslated;
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[Google Translate API Error]', err instanceof Error ? err.message : 'unknown');
+      }
+    }
+  }
+
+  return { results, usedGoogleApi };
+}
 
 // Station signature to human-readable name lookup & set of advertised passenger stations
 const stationLookup = new Map<string, string>();
@@ -530,8 +694,10 @@ function getAnnouncementMetrics(raw: any): {
 
 function buildTrafficStatus(
   items: { canceled: boolean; delayMinutes: number; trackChanged: boolean }[],
-  stationMessages: CachedTrainMessage[]
+  stationMessages: CachedTrainMessage[],
+  lang: 'sv' | 'en' = 'sv'
 ): StationTrafficStatus {
+  const isEn = lang === 'en';
   let canceledCount = 0;
   let delayedCount = 0;
   let trackChangedCount = 0;
@@ -557,14 +723,36 @@ function buildTrafficStatus(
 
   const summaryParts: string[] = [];
   if (canceledCount > 0) {
-    summaryParts.push(canceledCount === 1 ? '1 inställt tåg' : `${canceledCount} inställda tåg`);
+    summaryParts.push(
+      isEn
+        ? canceledCount === 1
+          ? '1 cancelled train'
+          : `${canceledCount} cancelled trains`
+        : canceledCount === 1
+        ? '1 inställt tåg'
+        : `${canceledCount} inställda tåg`
+    );
   }
   if (delayedCount > 0) {
-    summaryParts.push(delayedCount === 1 ? '1 försenat tåg' : `${delayedCount} försenade tåg`);
+    summaryParts.push(
+      isEn
+        ? delayedCount === 1
+          ? '1 delayed train'
+          : `${delayedCount} delayed trains`
+        : delayedCount === 1
+        ? '1 försenat tåg'
+        : `${delayedCount} försenade tåg`
+    );
   }
   if (trackChangedCount > 0 && summaryParts.length < 2) {
     summaryParts.push(
-      trackChangedCount === 1 ? '1 spårändring' : `${trackChangedCount} spårändringar`
+      isEn
+        ? trackChangedCount === 1
+          ? '1 platform change'
+          : `${trackChangedCount} platform changes`
+        : trackChangedCount === 1
+        ? '1 spårändring'
+        : `${trackChangedCount} spårändringar`
     );
   }
 
@@ -574,7 +762,7 @@ function buildTrafficStatus(
       (summaryParts.length > 0 ? summaryParts.join(', ') : undefined);
     return {
       level: 'DISRUPTION',
-      label: 'Trafikstörningar',
+      label: isEn ? 'Service disruptions' : 'Trafikstörningar',
       detail,
       delayedCount,
       canceledCount,
@@ -586,7 +774,13 @@ function buildTrafficStatus(
   if (delayedCount > 0 || trackChangedCount > 0) {
     return {
       level: 'MINOR',
-      label: delayedCount > 0 ? 'Vissa förseningar' : 'Spårändringar',
+      label: isEn
+        ? delayedCount > 0
+          ? 'Minor delays'
+          : 'Platform changes'
+        : delayedCount > 0
+        ? 'Vissa förseningar'
+        : 'Spårändringar',
       detail: summaryParts.length > 0 ? summaryParts.join(', ') : undefined,
       delayedCount,
       canceledCount,
@@ -597,7 +791,7 @@ function buildTrafficStatus(
 
   return {
     level: 'NORMAL',
-    label: 'Normal trafik',
+    label: isEn ? 'Normal service' : 'Normal trafik',
     delayedCount: 0,
     canceledCount: 0,
     trackChangedCount: 0,
@@ -1230,10 +1424,77 @@ function generateSimulatedTrainRoute(
  * Runtime-agnostic Web Fetch API router for all /api/* endpoints.
  * Runs identically on Cloudflare Workers, Cloudflare Pages Functions, and Node.js.
  */
-export async function handleApiRequest(request: Request, rawApiKey?: string): Promise<Response> {
+export async function handleApiRequest(
+  request: Request,
+  rawEnv?: string | ApiEnv
+): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname;
-  const apiKey = rawApiKey?.trim();
+  const env: ApiEnv = typeof rawEnv === 'string' ? { trafikverketApiKey: rawEnv } : rawEnv || {};
+  const apiKey = env.trafikverketApiKey?.trim();
+  const googleTranslateApiKey = env.googleTranslateApiKey?.trim();
+
+  // POST /api/translate — optional server-side Swedish -> English translation proxy
+  if (pathname === '/api/translate') {
+    if (request.method !== 'POST') {
+      return jsonResponse({ error: 'Method not allowed' }, 405);
+    }
+
+    let body: { texts?: unknown; target?: unknown };
+    try {
+      body = (await request.json()) as { texts?: unknown; target?: unknown };
+    } catch {
+      return jsonResponse({ error: 'Invalid JSON body' }, 400);
+    }
+
+    if (body.target !== undefined && body.target !== 'en') {
+      return jsonResponse({ error: 'Only target="en" is supported' }, 400);
+    }
+
+    if (!Array.isArray(body.texts)) {
+      return jsonResponse({ error: 'Field "texts" must be an array of strings' }, 400);
+    }
+
+    if (body.texts.length > MAX_TRANSLATE_BATCH_SIZE) {
+      return jsonResponse(
+        { error: `Maximum ${MAX_TRANSLATE_BATCH_SIZE} texts per request` },
+        400
+      );
+    }
+
+    const sanitizedTexts: string[] = [];
+    let totalChars = 0;
+    for (const item of body.texts) {
+      if (typeof item !== 'string') {
+        return jsonResponse({ error: 'All entries in "texts" must be strings' }, 400);
+      }
+      if (item.length > MAX_TRANSLATE_ITEM_LENGTH) {
+        return jsonResponse(
+          { error: `Each text must be at most ${MAX_TRANSLATE_ITEM_LENGTH} characters` },
+          400
+        );
+      }
+      totalChars += item.length;
+      if (totalChars > MAX_TRANSLATE_TOTAL_CHARS) {
+        return jsonResponse(
+          { error: `Combined payload exceeds ${MAX_TRANSLATE_TOTAL_CHARS} characters` },
+          400
+        );
+      }
+      sanitizedTexts.push(item);
+    }
+
+    const { results, usedGoogleApi } = await translateTextsToEnglish(
+      sanitizedTexts,
+      googleTranslateApiKey
+    );
+
+    return jsonResponse({
+      translations: results,
+      usedGoogleApi,
+      translateKeyConfigured: Boolean(googleTranslateApiKey),
+    });
+  }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ error: 'Method not allowed' }, 405);
@@ -1356,7 +1617,62 @@ export async function handleApiRequest(request: Request, rawApiKey?: string): Pr
       source = 'simulated';
     }
 
-    const trafficStatus = buildTrafficStatus(nearTermMetrics, stationMessages);
+    const rawLang = url.searchParams.get('lang');
+    const lang: 'sv' | 'en' = rawLang === 'en' ? 'en' : 'sv';
+    const trafficStatus = buildTrafficStatus(nearTermMetrics, stationMessages, lang);
+
+    if (lang === 'en') {
+      const textsToTranslate: string[] = [];
+      const queueText = (value: string): number => {
+        const idx = textsToTranslate.length;
+        textsToTranslate.push(value);
+        return idx;
+      };
+
+      const statusDetailIdx =
+        trafficStatus.detail && stationMessages.length > 0
+          ? queueText(trafficStatus.detail)
+          : -1;
+
+      const deviationMap: Array<{ annIdx: number; devIdx: number; textIdx: number }> = [];
+      const otherInfoMap: Array<{ annIdx: number; infoIdx: number; textIdx: number }> = [];
+      const destUnknownMap: Array<{ annIdx: number; locIdx: number; textIdx: number }> = [];
+
+      announcements.forEach((ann, annIdx) => {
+        ann.deviations.forEach((dev, devIdx) => {
+          if (dev.description) {
+            deviationMap.push({ annIdx, devIdx, textIdx: queueText(dev.description) });
+          }
+        });
+        (ann.otherInformation || []).forEach((info, infoIdx) => {
+          if (info) {
+            otherInfoMap.push({ annIdx, infoIdx, textIdx: queueText(info) });
+          }
+        });
+        ann.toLocation.forEach((loc, locIdx) => {
+          if (loc.name === 'Okänd destination') {
+            destUnknownMap.push({ annIdx, locIdx, textIdx: queueText(loc.name) });
+          }
+        });
+      });
+
+      const { results } = await translateTextsToEnglish(textsToTranslate, googleTranslateApiKey);
+
+      if (statusDetailIdx >= 0) {
+        trafficStatus.detail = results[statusDetailIdx];
+      }
+      for (const item of deviationMap) {
+        announcements[item.annIdx].deviations[item.devIdx].description = results[item.textIdx];
+      }
+      for (const item of otherInfoMap) {
+        if (announcements[item.annIdx].otherInformation) {
+          announcements[item.annIdx].otherInformation![item.infoIdx] = results[item.textIdx];
+        }
+      }
+      for (const item of destUnknownMap) {
+        announcements[item.annIdx].toLocation[item.locIdx].name = results[item.textIdx];
+      }
+    }
 
     const responsePayload: BoardResponse = {
       station,
@@ -1436,6 +1752,7 @@ export async function handleApiRequest(request: Request, rawApiKey?: string): Pr
     return jsonResponse({
       service: 'Trafikverket Train Board Proxy',
       liveKeyConfigured: Boolean(apiKey),
+      translateKeyConfigured: Boolean(googleTranslateApiKey),
       swedishTime: new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' }),
       totalStations: SWEDISH_STATIONS.length,
       status: 'ONLINE',

@@ -10,8 +10,8 @@ Projektet är förberett för **Cloudflare Workers med Static Assets**. Både fr
    - **Build command:** `npm run build`
    - **Deploy command:** `npx wrangler deploy`
 4. Öppna Worker-projektet i Cloudflare, gå till **Settings → Variables and Secrets** och lägg till:
-   - Namn: `TRAFIKVERKET_API_KEY` (Secret)
-   - Värde: din API-nyckel från Trafikverket
+   - Namn: `TRAFIKVERKET_API_KEY` (Secret) – din API-nyckel från Trafikverket
+   - Namn: `GOOGLE_TRANSLATE_API_KEY` (valfri Secret) – Google Cloud Translation API-nyckel för översättning av fria avvikelsetexter till engelska
 5. Publicera om (eller pusha en commit) så att realtidsdata aktiveras.
 
 ## 2. Publicera direkt via terminal (Wrangler CLI)
