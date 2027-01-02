@@ -14,17 +14,35 @@ import type {
 } from '../types/railway.ts';
 import { translateRailwayPhraseToEnglish } from '../data/railwayGlossary.ts';
 
+export interface TranslationKV {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+}
+
 export interface ApiEnv {
   trafikverketApiKey?: string;
   googleTranslateApiKey?: string;
+  translationCache?: TranslationKV;
 }
 
 const MAX_TRANSLATION_CACHE_ENTRIES = 1000;
 const MAX_TRANSLATE_BATCH_SIZE = 50;
 const MAX_TRANSLATE_ITEM_LENGTH = 500;
 const MAX_TRANSLATE_TOTAL_CHARS = 4000;
+const PERSISTENT_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const MAX_KV_LOOKUPS_PER_REQUEST = 20;
 
 const translationCache = new Map<string, string>();
+
+async function makeTranslationCacheKey(text: string): Promise<string> {
+  const normalized = text.trim();
+  const encoder = new TextEncoder();
+  const data = encoder.encode(`sv:en:${normalized}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const bytes = new Uint8Array(digest).slice(0, 16);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `tr:en:${hex}`;
+}
 
 function getCachedTranslation(key: string): string | undefined {
   const value = translationCache.get(key);
@@ -51,13 +69,15 @@ function setCachedTranslation(key: string, value: string): void {
 /**
  * Translate Swedish railway texts to English using:
  * 1. Deterministic railway glossary & regex templates (free, instant)
- * 2. Bounded in-memory cache (free, instant)
- * 3. Google Cloud Translation API v2 via x-goog-api-key header (optional)
+ * 2. Bounded in-memory LRU cache (free, instant)
+ * 3. Optional persistent KV cache (Cloudflare KV in prod, local JSON file in dev)
+ * 4. Google Cloud Translation API v2 via x-goog-api-key header (optional)
  * Always falls back gracefully to original text if key is missing or API fails.
  */
 async function translateTextsToEnglish(
   texts: string[],
-  googleTranslateApiKey?: string
+  googleTranslateApiKey?: string,
+  persistentKv?: TranslationKV
 ): Promise<{ results: string[]; usedGoogleApi: boolean }> {
   if (texts.length === 0) {
     return { results: [], usedGoogleApi: false };
@@ -98,6 +118,34 @@ async function translateTextsToEnglish(
     }
   }
 
+  // Check persistent KV cache for any phrases not yet in memory
+  const kvKeyByText = new Map<string, string>();
+  if (persistentKv && pendingUnique.size > 0) {
+    const lookupCandidates = Array.from(pendingUnique.keys()).slice(0, MAX_KV_LOOKUPS_PER_REQUEST);
+    await Promise.all(
+      lookupCandidates.map(async (original) => {
+        try {
+          const kvKey = await makeTranslationCacheKey(original);
+          kvKeyByText.set(original, kvKey);
+          const stored = await persistentKv.get(kvKey);
+          if (typeof stored === 'string' && stored.trim()) {
+            const cleanStored = stored.trim();
+            setCachedTranslation(original, cleanStored);
+            const targetIndices = pendingUnique.get(original);
+            if (targetIndices) {
+              for (const idx of targetIndices) {
+                results[idx] = cleanStored;
+              }
+            }
+            pendingUnique.delete(original);
+          }
+        } catch (err) {
+          console.warn('[Translation KV Read Error]', err instanceof Error ? err.message : 'unknown');
+        }
+      })
+    );
+  }
+
   let usedGoogleApi = false;
   const cleanKey = googleTranslateApiKey?.trim();
   if (cleanKey && pendingUnique.size > 0) {
@@ -124,6 +172,7 @@ async function translateTextsToEnglish(
       batches.push(currentBatch);
     }
 
+    const kvWrites: Promise<void>[] = [];
     // Cap upstream calls per request so Cloudflare Workers stay well inside subrequest limits
     const cappedBatches = batches.slice(0, 3);
     for (const batch of cappedBatches) {
@@ -166,11 +215,34 @@ async function translateTextsToEnglish(
                 results[idx] = cleanTranslated;
               }
             }
+
+            if (persistentKv && kvWrites.length < MAX_KV_LOOKUPS_PER_REQUEST) {
+              const knownKey = kvKeyByText.get(original);
+              kvWrites.push(
+                (async () => {
+                  try {
+                    const kvKey = knownKey || (await makeTranslationCacheKey(original));
+                    await persistentKv.put(kvKey, cleanTranslated, {
+                      expirationTtl: PERSISTENT_TTL_SECONDS,
+                    });
+                  } catch (err) {
+                    console.warn(
+                      '[Translation KV Write Error]',
+                      err instanceof Error ? err.message : 'unknown'
+                    );
+                  }
+                })()
+              );
+            }
           }
         }
       } catch (err) {
         console.warn('[Google Translate API Error]', err instanceof Error ? err.message : 'unknown');
       }
+    }
+
+    if (kvWrites.length > 0) {
+      await Promise.all(kvWrites);
     }
   }
 
@@ -1433,6 +1505,7 @@ export async function handleApiRequest(
   const env: ApiEnv = typeof rawEnv === 'string' ? { trafikverketApiKey: rawEnv } : rawEnv || {};
   const apiKey = env.trafikverketApiKey?.trim();
   const googleTranslateApiKey = env.googleTranslateApiKey?.trim();
+  const translationKv = env.translationCache;
 
   // POST /api/translate — optional server-side Swedish -> English translation proxy
   if (pathname === '/api/translate') {
@@ -1486,13 +1559,15 @@ export async function handleApiRequest(
 
     const { results, usedGoogleApi } = await translateTextsToEnglish(
       sanitizedTexts,
-      googleTranslateApiKey
+      googleTranslateApiKey,
+      translationKv
     );
 
     return jsonResponse({
       translations: results,
       usedGoogleApi,
       translateKeyConfigured: Boolean(googleTranslateApiKey),
+      persistentCacheConfigured: Boolean(translationKv),
     });
   }
 
@@ -1656,7 +1731,11 @@ export async function handleApiRequest(
         });
       });
 
-      const { results } = await translateTextsToEnglish(textsToTranslate, googleTranslateApiKey);
+      const { results } = await translateTextsToEnglish(
+        textsToTranslate,
+        googleTranslateApiKey,
+        translationKv
+      );
 
       if (statusDetailIdx >= 0) {
         trafficStatus.detail = results[statusDetailIdx];
@@ -1753,6 +1832,7 @@ export async function handleApiRequest(
       service: 'Trafikverket Train Board Proxy',
       liveKeyConfigured: Boolean(apiKey),
       translateKeyConfigured: Boolean(googleTranslateApiKey),
+      persistentCacheConfigured: Boolean(translationKv),
       swedishTime: new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' }),
       totalStations: SWEDISH_STATIONS.length,
       status: 'ONLINE',

@@ -31,3 +31,15 @@ npm run cf:deploy
 ```bash
 npm run cf:dev
 ```
+
+## 4. Aktivera permanent översättningscache (Cloudflare KV, valfritt)
+
+För att slippa översätta samma unika Trafikverket-texter flera gånger mellan omstarter och Worker-instanser:
+
+1. Skapa ett KV namespace via terminalen:
+   ```bash
+   npx wrangler kv namespace create TRANSLATION_CACHE
+   ```
+   (eller i Cloudflare Dashboard under **Storage & Databases → KV**).
+2. Lägg till den returnerade `kv_namespaces`-blocket i `wrangler.jsonc` med namnet `TRANSLATION_CACHE` och ditt namespace-ID (eller koppla bindningen under **Settings → Bindings** i Cloudflare Dashboard).
+3. Översättningar lagras sedan automatiskt i KV i 30 dagar. Lokalt här i AI Studio simuleras samma gränssnitt automatiskt via en filbaserad cache i `.data/translation-cache.json`.

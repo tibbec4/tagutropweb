@@ -112,7 +112,7 @@ function persistSelectedStation(station: Station) {
 export default function App() {
   // Theme State (defaults to dark, persisted in localStorage)
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
-  // Language State (defaults to Swedish, persisted in localStorage)
+  // Language State (reuses saved language from previous visit; first-time visitors get English only if browser is set to English, otherwise Swedish)
   const [language, setLanguage] = useState<Language>(() => getInitialLanguage());
   const t = useMemo(() => getTranslations(language), [language]);
 

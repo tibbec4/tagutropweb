@@ -24,6 +24,25 @@
         var savedLang = localStorage.getItem('tv_language');
         if (savedLang === 'en' || savedLang === 'sv') {
           document.documentElement.lang = savedLang;
+        } else {
+          var priorKeys = [
+            'tv_theme',
+            'tv_selected_station',
+            'tv_selected_station_sig',
+            'tv_recent_stations',
+            'tv_filter_stations',
+            'tv_filter_enabled',
+            'tv_speech_settings'
+          ];
+          var visitedBefore = priorKeys.some(function (key) {
+            return localStorage.getItem(key) !== null;
+          });
+          if (visitedBefore) {
+            document.documentElement.lang = 'sv';
+          } else {
+            var browserLang = (Array.isArray(navigator.languages) && navigator.languages[0]) || navigator.language || '';
+            document.documentElement.lang = /^en(?:[-_]|$)/i.test(browserLang.trim()) ? 'en' : 'sv';
+          }
         }
       } catch (e) {}
       // Ignore Vite HMR WebSocket connection failures in AI Studio preview iframe

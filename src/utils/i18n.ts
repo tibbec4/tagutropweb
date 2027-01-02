@@ -6,16 +6,43 @@ export function getTimeLocale(language: Language): string {
   return language === 'en' ? 'en-GB' : 'sv-SE';
 }
 
+const PRIOR_VISIT_STORAGE_KEYS = [
+  'tv_theme',
+  'tv_selected_station',
+  'tv_selected_station_sig',
+  'tv_recent_stations',
+  'tv_filter_stations',
+  'tv_filter_enabled',
+  'tv_speech_settings',
+];
+
+function isBrowserSetToEnglish(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const primary =
+    (Array.isArray(navigator.languages) ? navigator.languages[0] : undefined) ||
+    navigator.language ||
+    '';
+  return /^en(?:[-_]|$)/i.test(primary.trim());
+}
+
 export function getInitialLanguage(): Language {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
     if (saved === 'en' || saved === 'sv') {
       return saved;
     }
+    const hasVisitedBefore = PRIOR_VISIT_STORAGE_KEYS.some(
+      (key) => localStorage.getItem(key) !== null
+    );
+    if (hasVisitedBefore) {
+      return 'sv';
+    }
   } catch {
     // Ignore localStorage access errors
   }
-  return 'sv';
+  return isBrowserSetToEnglish() ? 'en' : 'sv';
 }
 
 export interface TranslationStrings {

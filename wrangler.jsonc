@@ -9,4 +9,9 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   }
+  // Valfritt: aktivera permanent översättningscache med Cloudflare KV
+  // Skapa med: npx wrangler kv namespace create TRANSLATION_CACHE
+  // "kv_namespaces": [
+  //   { "binding": "TRANSLATION_CACHE", "id": "<DITT_KV_NAMESPACE_ID>" }
+  // ]
 }
